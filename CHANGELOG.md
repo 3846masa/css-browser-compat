@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.0.0 (2026-12-20)
+
+### ⚠ BREAKING CHANGES
+
+- v2 architecture with a linter-independent core ([#1402](https://github.com/3846masa/css-browser-compat/issues/1402))
+
+### Features
+
+- v2 architecture with a linter-independent core ([#1402](https://github.com/3846masa/css-browser-compat/issues/1402)) ([e52d394](https://github.com/3846masa/css-browser-compat/commit/e52d394d8d618e904d8d3598d557c65ec099265b)), references [#1404](https://github.com/3846masa/css-browser-compat/issues/1404) [#1406](https://github.com/3846masa/css-browser-compat/issues/1406)
+
 ## [2.0.0-alpha.5](https://github.com/3846masa/css-browser-compat/compare/v2.0.0-alpha.4...v2.0.0-alpha.5) (2026-12-18)
 
 ### Features
