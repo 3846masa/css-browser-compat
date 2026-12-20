@@ -1,8 +1,9 @@
 import * as csstree from '@eslint/css-tree';
 
 import { DocumentView } from '~/document';
-import type { DocumentNode, Root } from '~/document';
+import type { DocumentNode, Root, Rule } from '~/document';
 import { assertAstNestingDepth } from '~/limits';
+import { collectFeatures as collectSelectorFeatures } from '~/selectors/collect_features';
 import type { CollectChildren, CollectContext, Feature } from '~/types';
 
 type Params = {
@@ -52,19 +53,46 @@ export function collectGuardedFeatureIds({
 
   const view = new DocumentView(node.source);
   const declarations: DocumentNode[] = [];
+  const selectorFeatureIds: string[] = [];
 
   csstree.walk(prelude, (child) => {
-    if (child.type !== 'Declaration') {
+    if (child.type === 'Declaration') {
+      const declaration = view.wrap(child);
+      if (declaration != null) {
+        declarations.push(declaration);
+      }
       return;
     }
-    const declaration = view.wrap(child);
-    if (declaration != null) {
-      declarations.push(declaration);
+    if (child.type !== 'FeatureFunction') {
+      return;
+    }
+    const text = csstree.generate(child).toLowerCase();
+    if (!text.startsWith('selector(')) {
+      return;
+    }
+    const argument = child.value;
+    // Analyse the argument like a rule prelude so the selector features of
+    // the condition are suppressed in the guarded block as well.
+    const value = csstree.generate(argument);
+    const loc = argument.loc ?? child.loc;
+    const raw: csstree.Raw = { type: 'Raw', value, ...(loc == null ? {} : { loc }) };
+    const rule: Rule = {
+      cssNode: child as unknown as csstree.Rule,
+      each: () => {},
+      nodes: [],
+      prelude: raw,
+      selector: value,
+      source: node.source,
+      startOffset: raw.loc?.start.offset ?? 0,
+      type: 'rule',
+    };
+    for (const feature of collectSelectorFeatures({ node: rule })) {
+      selectorFeatureIds.push(feature.id);
     }
   });
 
   if (declarations.length === 0) {
-    return [];
+    return selectorFeatureIds;
   }
 
   const root: Root = {
@@ -80,7 +108,13 @@ export function collectGuardedFeatureIds({
     type: 'root',
   };
 
-  return collectChildren({ container: root, context, ignoreFeatures: new Set() }).map((feature) => feature.id);
+  const declarationFeatureIds = collectChildren({
+    container: root,
+    context,
+    ignoreFeatures: new Set(),
+  }).map((feature) => feature.id);
+
+  return [...declarationFeatureIds, ...selectorFeatureIds];
 }
 
 export function collectFeatures({ node }: Params): Feature[] {

@@ -31,6 +31,16 @@ describe('@supports guarded features', () => {
     expect(ids).not.toContain('properties.display.grid');
   });
 
+  test('does not repeat selector features named by the condition', () => {
+    const ids = featureIds('@supports selector(:has(a)) { #id:has(a) { color: red; } }');
+    expect(ids).not.toContain('selectors.has');
+  });
+
+  test('keeps selector features that the condition does not name', () => {
+    const ids = featureIds('@supports selector(:has(a)) { #id:where(a) { color: red; } }');
+    expect(ids).toContain('selectors.where');
+  });
+
   test('nested @supports add their own guarded features', () => {
     const ids = featureIds(
       '@supports (display: grid) { @supports (aspect-ratio: 1) { #id { display: grid; aspect-ratio: 1; } } }',
