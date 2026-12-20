@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.1.0](https://github.com/3846masa/css-browser-compat/compare/v2.0.0...v2.1.0) (2026-12-20)
+
+### Features
+
+- do not repeat features named by an [@supports](https://github.com/supports) condition ([#1407](https://github.com/3846masa/css-browser-compat/issues/1407)) ([8a4d0bf](https://github.com/3846masa/css-browser-compat/commit/8a4d0bf766b4205cc479305969f1844b1fd7505b))
+
 ## 2.0.0 (2026-12-20)
 
 ### ⚠ BREAKING CHANGES
