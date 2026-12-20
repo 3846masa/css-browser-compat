@@ -15,7 +15,7 @@
     "eslint": "10.17.0",
     "prettier": "3.10.3",
     "publint": "0.3.25",
-    "release-it": "21.2.0",
+    "release-it": "21.3.0",
     "typescript": "7.0.2",
     "vitest": "5.1.2"
   }
