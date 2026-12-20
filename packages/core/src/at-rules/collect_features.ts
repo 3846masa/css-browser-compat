@@ -50,7 +50,6 @@ const HANDLED_AT_RULES = new Set([
 
 export function collectFeatures({ collectChildren, context, ignoreFeatures, node }: Params): Feature[] {
   const featureGroups: Feature[][] = [];
-  let guardedFeatureIds: string[] = [];
 
   const [vendorPrefix] = /^-(?:webkit|moz|ms|o)-/.exec(node.name) ?? [];
   const name = vendorPrefix == null ? node.name : node.name.slice(vendorPrefix.length);
@@ -115,14 +114,15 @@ export function collectFeatures({ collectChildren, context, ignoreFeatures, node
     }
     case 'supports': {
       featureGroups.push(collectAtRulesSupportsFeatures({ node }));
-      guardedFeatureIds = collectAtRulesSupportsGuardedFeatureIds({ collectChildren, context, node });
       break;
     }
   }
 
   if (GROUP_RULE_AT_RULES.has(name)) {
     const childIgnoreFeatures =
-      guardedFeatureIds.length === 0 ? ignoreFeatures : new Set([...ignoreFeatures, ...guardedFeatureIds]);
+      name === 'supports'
+        ? new Set([...ignoreFeatures, ...collectAtRulesSupportsGuardedFeatureIds({ collectChildren, context, node })])
+        : ignoreFeatures;
     featureGroups.push(collectChildren({ container: node, context, ignoreFeatures: childIgnoreFeatures }));
   } else if (!HANDLED_AT_RULES.has(name)) {
     const containsRules = node.nodes?.some((child) => child.type === 'rule' || child.type === 'atrule') ?? false;
