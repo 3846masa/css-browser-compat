@@ -26,6 +26,19 @@ describe('@supports guarded features', () => {
     expect(ids).toContain('properties.display.grid');
   });
 
+  test('suppresses a doubly negated condition', () => {
+    const ids = featureIds('@supports not (not (display: grid)) { #id { display: grid; } }');
+    expect(ids).not.toContain('properties.display.grid');
+  });
+
+  test('suppresses only the operands without a negation', () => {
+    const ids = featureIds(
+      '@supports (display: grid) and (not (aspect-ratio: 1)) { #id { display: grid; aspect-ratio: 1; } }',
+    );
+    expect(ids).not.toContain('properties.display.grid');
+    expect(ids).toContain('properties.aspect-ratio');
+  });
+
   test('propagates through nested at-rules', () => {
     const ids = featureIds('@supports (display: grid) { @media screen { #id { display: grid; } } }');
     expect(ids).not.toContain('properties.display.grid');

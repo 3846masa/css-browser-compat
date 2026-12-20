@@ -17,6 +17,47 @@ const SUPPORTED_FUNCTIONS = [
 ] as const;
 
 /**
+ * Walk an `@supports` condition, tracking whether each operand is negated.
+ *
+ * `not` negates the next operand, and parenthesised groups are nested
+ * `Condition` nodes, so `not (not (x))` visits `x` as not negated.
+ */
+function walkCondition(
+  node: csstree.CssNode,
+  negated: boolean,
+  visit: (node: csstree.CssNode, negated: boolean) => void,
+): void {
+  if (node.type === 'AtrulePrelude') {
+    for (const child of node.children) {
+      walkCondition(child, negated, visit);
+    }
+    return;
+  }
+
+  if (node.type === 'SupportsDeclaration') {
+    walkCondition(node.declaration, negated, visit);
+    return;
+  }
+
+  if (node.type !== 'Condition') {
+    visit(node, negated);
+    return;
+  }
+
+  let pendingNot = false;
+  for (const child of node.children) {
+    if (child.type === 'Identifier') {
+      if (child.name.toLowerCase() === 'not') {
+        pendingNot = !pendingNot;
+      }
+      continue;
+    }
+    walkCondition(child, negated !== pendingNot, visit);
+    pendingNot = false;
+  }
+}
+
+/**
  * Feature ids of the declarations in an `@supports` condition.
  *
  * The guarded block is analysed with these ids ignored, so it does not repeat
@@ -39,23 +80,14 @@ export function collectGuardedFeatureIds({
 
   assertAstNestingDepth(prelude, 'CSS at-rule prelude');
 
-  // A negated condition guards the opposite case, so nothing is suppressed.
-  // This is conservative for mixed conditions such as `(a) and (not (b))`.
-  const state = { negated: false };
-  csstree.walk(prelude, (child) => {
-    if (child.type === 'Identifier' && child.name.toLowerCase() === 'not') {
-      state.negated = true;
-    }
-  });
-  if (state.negated) {
-    return [];
-  }
-
   const view = new DocumentView(node.source);
   const declarations: DocumentNode[] = [];
   const selectorFeatureIds: string[] = [];
 
-  csstree.walk(prelude, (child) => {
+  walkCondition(prelude, false, (child, negated) => {
+    if (negated) {
+      return;
+    }
     if (child.type === 'Declaration') {
       const declaration = view.wrap(child);
       if (declaration != null) {
