@@ -10,7 +10,10 @@ import { collectFeatures as collectAtRulesKeyframesFeatures } from '~/at-rules/k
 import { collectFeatures as collectAtRulesMediaFeatures } from '~/at-rules/media/collect_features';
 import { collectFeatures as collectAtRulesPageFeatures } from '~/at-rules/page/collect_features';
 import { collectFeatures as collectAtRulesPropertyFeatures } from '~/at-rules/property/collect_features';
-import { collectFeatures as collectAtRulesSupportsFeatures } from '~/at-rules/supports/collect_features';
+import {
+  collectFeatures as collectAtRulesSupportsFeatures,
+  collectGuardedFeatureIds as collectAtRulesSupportsGuardedFeatureIds,
+} from '~/at-rules/supports/collect_features';
 import type { CollectChildren, Feature } from '~/types';
 
 type Params = {
@@ -47,6 +50,7 @@ const HANDLED_AT_RULES = new Set([
 
 export function collectFeatures({ collectChildren, context, ignoreFeatures, node }: Params): Feature[] {
   const featureGroups: Feature[][] = [];
+  let guardedFeatureIds: string[] = [];
 
   const [vendorPrefix] = /^-(?:webkit|moz|ms|o)-/.exec(node.name) ?? [];
   const name = vendorPrefix == null ? node.name : node.name.slice(vendorPrefix.length);
@@ -111,12 +115,15 @@ export function collectFeatures({ collectChildren, context, ignoreFeatures, node
     }
     case 'supports': {
       featureGroups.push(collectAtRulesSupportsFeatures({ node }));
+      guardedFeatureIds = collectAtRulesSupportsGuardedFeatureIds({ collectChildren, context, node });
       break;
     }
   }
 
   if (GROUP_RULE_AT_RULES.has(name)) {
-    featureGroups.push(collectChildren({ container: node, context, ignoreFeatures }));
+    const childIgnoreFeatures =
+      guardedFeatureIds.length === 0 ? ignoreFeatures : new Set([...ignoreFeatures, ...guardedFeatureIds]);
+    featureGroups.push(collectChildren({ container: node, context, ignoreFeatures: childIgnoreFeatures }));
   } else if (!HANDLED_AT_RULES.has(name)) {
     const containsRules = node.nodes?.some((child) => child.type === 'rule' || child.type === 'atrule') ?? false;
     if (containsRules) {

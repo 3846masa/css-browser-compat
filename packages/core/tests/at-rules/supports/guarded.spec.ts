@@ -1,0 +1,41 @@
+import { describe, expect, test } from 'vitest';
+
+import { lint } from '~/core';
+import type { StyleSheetLike } from '~/core';
+import { parseAst } from '~/test_utils';
+
+const options = { browserslist: 'chrome 50' };
+
+function featureIds(code: string): string[] {
+  return lint(code, parseAst(code) as StyleSheetLike, options).map((diagnostic) => diagnostic.featureId);
+}
+
+describe('@supports guarded features', () => {
+  test('does not repeat features named by the condition', () => {
+    const ids = featureIds('@supports (display: grid) { #id { display: grid; } }');
+    expect(ids).not.toContain('properties.display.grid');
+  });
+
+  test('keeps features that the condition does not name', () => {
+    const ids = featureIds('@supports (display: grid) { #id { aspect-ratio: 1; } }');
+    expect(ids).toContain('properties.aspect-ratio');
+  });
+
+  test('does not suppress a negated condition', () => {
+    const ids = featureIds('@supports not (display: grid) { #id { display: grid; } }');
+    expect(ids).toContain('properties.display.grid');
+  });
+
+  test('propagates through nested at-rules', () => {
+    const ids = featureIds('@supports (display: grid) { @media screen { #id { display: grid; } } }');
+    expect(ids).not.toContain('properties.display.grid');
+  });
+
+  test('nested @supports add their own guarded features', () => {
+    const ids = featureIds(
+      '@supports (display: grid) { @supports (aspect-ratio: 1) { #id { display: grid; aspect-ratio: 1; } } }',
+    );
+    expect(ids).not.toContain('properties.display.grid');
+    expect(ids).not.toContain('properties.aspect-ratio');
+  });
+});
