@@ -10,7 +10,10 @@ import { collectFeatures as collectAtRulesKeyframesFeatures } from '~/at-rules/k
 import { collectFeatures as collectAtRulesMediaFeatures } from '~/at-rules/media/collect_features';
 import { collectFeatures as collectAtRulesPageFeatures } from '~/at-rules/page/collect_features';
 import { collectFeatures as collectAtRulesPropertyFeatures } from '~/at-rules/property/collect_features';
-import { collectFeatures as collectAtRulesSupportsFeatures } from '~/at-rules/supports/collect_features';
+import {
+  collectFeatures as collectAtRulesSupportsFeatures,
+  collectGuardedFeatureIds as collectAtRulesSupportsGuardedFeatureIds,
+} from '~/at-rules/supports/collect_features';
 import type { CollectChildren, Feature } from '~/types';
 
 type Params = {
@@ -116,7 +119,11 @@ export function collectFeatures({ collectChildren, context, ignoreFeatures, node
   }
 
   if (GROUP_RULE_AT_RULES.has(name)) {
-    featureGroups.push(collectChildren({ container: node, context, ignoreFeatures }));
+    const childIgnoreFeatures =
+      name === 'supports'
+        ? new Set([...ignoreFeatures, ...collectAtRulesSupportsGuardedFeatureIds({ collectChildren, context, node })])
+        : ignoreFeatures;
+    featureGroups.push(collectChildren({ container: node, context, ignoreFeatures: childIgnoreFeatures }));
   } else if (!HANDLED_AT_RULES.has(name)) {
     const containsRules = node.nodes?.some((child) => child.type === 'rule' || child.type === 'atrule') ?? false;
     if (containsRules) {
