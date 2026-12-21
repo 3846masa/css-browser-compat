@@ -14,23 +14,16 @@ import { messages } from '~/messages';
 import { parseOptions } from '~/options';
 import type { Options } from '~/options';
 import { parseBrowsersListVersion } from '~/parse_browserslist_version';
-import { createPostCssDocumentView, isPostCssRootLike } from '~/postcss_document';
-import type { PostCssRootLike } from '~/postcss_document';
 import type { Diagnostic, Feature, Target } from '~/types';
 
 export type LintContext = {
-  /**
-   * Treat the document as CSS-in-JS source. `&` is then expanded by the
-   * library and object-notation styles are also analysed.
-   */
-  cssInJs?: boolean;
   filename?: string;
   /**
-   * Treat the document as a CSS preprocessor source (SCSS, Less, Sass,
-   * SugarSS, ...). Control-flow at-rules are inlined, directive-only at-rules
-   * are skipped and `&` is not reported as native nesting.
+   * Feature ids the adapter knows are not real compatibility issues for this
+   * document (for example `selectors.nesting` for `&` that a CSS-in-JS
+   * library or a CSS preprocessor expands).
    */
-  preprocessor?: boolean;
+  suppressedFeatureIds?: readonly string[];
 };
 
 /**
@@ -195,9 +188,6 @@ function diagnoseFeature(feature: Feature, targets: Target[], options: Options):
   ];
 }
 
-const CSS_IN_JS_FILE = /\.[cm]?[jt]sx?$/;
-const PREPROCESSOR_FILE = /\.(?:less|sass|scss|sss|styl|stylus)$/i;
-
 const targetsCache = new Map<string, Target[]>();
 
 function resolveTargets(options: Options, filename: string | undefined): Target[] {
@@ -230,40 +220,21 @@ function resolveTargets(options: Options, filename: string | undefined): Target[
 }
 
 /**
- * Lint a stylesheet without depending on any specific linter.
+ * Lint a CSSTree stylesheet without depending on any specific linter.
  *
- * The AST may be a CSSTree stylesheet (from `@eslint/css-tree` / `@eslint/css`)
- * or a PostCSS root (from stylelint and its custom syntaxes). It must carry
- * source positions, and `code` must be the source text it was parsed from.
+ * The AST must be parsed with positions enabled (`positions: true`), and
+ * `code` must be the source text it was parsed from.
  */
-export function lint(
-  code: string,
-  ast: PostCssRootLike | StyleSheetLike,
-  rawOptions?: unknown,
-  context: LintContext = {},
-): Diagnostic[] {
-  const usePostCss = isPostCssRootLike(ast);
-  if (!usePostCss) {
-    // Widen the literal type: callers can pass any object at runtime, and the
-    // shape is validated here rather than trusted from the type.
-    const stylesheet: { loc?: { end: { offset: number } } | null | undefined; type: string } = ast;
-    if (stylesheet.type !== 'StyleSheet' || stylesheet.loc == null || stylesheet.loc.end.offset > code.length) {
-      throw new CompatError(
-        'INVALID_AST',
-        'The stylesheet AST must be parsed from the given code with positions enabled (`positions: true`).',
-      );
-    }
-  }
-
-  // A PostCSS root carries the file it was parsed from; use it when the
-  // caller did not pass a filename explicitly.
-  let filename = context.filename;
-  if (filename == null && isPostCssRootLike(ast)) {
-    filename = ast.source?.input?.file;
+export function lint(code: string, ast: StyleSheetLike, rawOptions?: unknown, context: LintContext = {}): Diagnostic[] {
+  if ((ast as { type?: string }).type !== 'StyleSheet' || ast.loc == null || ast.loc.end.offset > code.length) {
+    throw new CompatError(
+      'INVALID_AST',
+      'The stylesheet AST must be parsed from the given code with positions enabled (`positions: true`).',
+    );
   }
 
   const options = parseOptions(rawOptions);
-  const targets = resolveTargets(options, filename);
+  const targets = resolveTargets(options, context.filename);
   const mediaSupport = getCompatIdentifier('at-rules.media')?.__compat?.support;
   const hasCssTarget = targets.some((target) => {
     return mediaSupport == null ? target.target.mdn !== 'nodejs' : mediaSupport[target.target.mdn] != null;
@@ -275,37 +246,24 @@ export function lint(
     );
   }
 
-  // Leave it unknown when neither the caller nor the filename says anything,
-  // so the document view can detect a CSS-in-JS AST from its own markers.
-  let cssInJs: boolean | undefined;
-  if (context.cssInJs != null) {
-    cssInJs = context.cssInJs;
-  } else if (filename != null && CSS_IN_JS_FILE.test(filename)) {
-    cssInJs = true;
-  }
-
-  let preprocessor: boolean | undefined;
-  if (context.preprocessor != null) {
-    preprocessor = context.preprocessor;
-  } else if (filename != null && PREPROCESSOR_FILE.test(filename)) {
-    preprocessor = true;
-  }
-
-  // The public types are structural; the internal views are written against
-  // the node types of each supported AST.
-  const root = isPostCssRootLike(ast)
-    ? createPostCssDocumentView(code, ast, { cssInJs, preprocessor }).wrapRoot(ast)
-    : createDocumentView(code).wrapRoot(ast as unknown as csstree.StyleSheet);
+  const documentView = createDocumentView(code);
+  // The public type is structural; the internal view is written against
+  // css-tree's types, which both supported parsers are compatible with.
+  const root = documentView.wrapRoot(ast as unknown as csstree.StyleSheet);
 
   const features = collectFeatures({
     container: root,
     ignoreFeatures: new Set(options.allow.features),
   });
 
+  const suppressed = new Set(context.suppressedFeatureIds ?? []);
   const seen = new Set<string>();
   const diagnostics = features
     .flatMap((feature) => diagnoseFeature(feature, targets, options))
     .filter((diagnostic) => {
+      if (suppressed.has(diagnostic.featureId)) {
+        return false;
+      }
       const key = JSON.stringify([diagnostic.start, diagnostic.end, diagnostic.featureId, diagnostic.message]);
       if (seen.has(key)) {
         return false;

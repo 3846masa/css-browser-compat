@@ -35,6 +35,20 @@ describe('createLocator', () => {
   });
 });
 
+test('suppresses feature ids provided by the adapter', () => {
+  const code = 'a { &:hover { color: red; } }';
+  const diagnostics = lint(
+    code,
+    parseAst(code) as never,
+    { browserslist: 'ie 8' },
+    {
+      suppressedFeatureIds: ['selectors.nesting'],
+    },
+  );
+
+  expect(diagnostics.some((diagnostic) => diagnostic.featureId === 'selectors.nesting')).toBe(false);
+});
+
 test('resolves the browserslist config from the filename', () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'css-compat-'));
   try {

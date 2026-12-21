@@ -14,7 +14,7 @@ export function collectFeatures({ node }: Params): Feature[] {
     }
 
     features.push({
-      endIndex: decl.propEndIndex ?? decl.prop.length,
+      endIndex: decl.prop.length,
       id: `at-rules.font-palette-values.${decl.prop}`,
       index: 0,
       name: `"${decl.prop}" descriptor of the @font-palette-values`,

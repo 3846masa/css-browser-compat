@@ -1,4 +1,4 @@
-import { skipInterpolation, skipString } from '~/css_in_js/scanner';
+import { skipInterpolation, skipString } from './scanner';
 
 const INTERPOLATION_PREFIXES = new Set(['#', '$', '@']);
 

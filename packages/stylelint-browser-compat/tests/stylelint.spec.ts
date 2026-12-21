@@ -9,6 +9,7 @@ import { describe, expect, test } from 'vitest';
 import { lint as lintCore } from '~/core';
 
 import { cssInJsSyntax } from '../src/css_in_js_syntax';
+import { adaptPostCssRoot, mapEnd, mapStart } from '../src/postcss_adapter';
 import { plugin } from '../src/rule';
 
 const htmlSyntax = { parse: postcssHtml.parse, stringify: postcssHtml.stringify };
@@ -271,8 +272,13 @@ const B = styled.div\`
 
   test('analyses object-only documents through the core API', () => {
     const code = 'const A = styled.div({ textWrap: "balance" });\n';
-    const document = styledSyntax.parse(code);
-    const diagnostics = lintCore(code, document, issueOptions, { cssInJs: true });
+    const adapted = adaptPostCssRoot(code, styledSyntax.parse(code), { cssInJs: true });
+    const diagnostics = lintCore(adapted.code, adapted.ast, issueOptions, {
+      suppressedFeatureIds: adapted.suppressedFeatureIds,
+    }).map((diagnostic) => {
+      const start = mapStart(adapted.origins, diagnostic.start);
+      return { ...diagnostic, end: Math.max(start, mapEnd(adapted.origins, diagnostic.end)), start };
+    });
 
     expect(diagnostics).toContainEqual(
       expect.objectContaining({
@@ -380,7 +386,10 @@ describe('performance', () => {
     const root = postcss.parse(code);
 
     const started = performance.now();
-    const diagnostics = lintCore(code, root, issueOptions);
+    const adapted = adaptPostCssRoot(code, root);
+    const diagnostics = lintCore(adapted.code, adapted.ast, issueOptions, {
+      suppressedFeatureIds: adapted.suppressedFeatureIds,
+    });
     const elapsed = performance.now() - started;
 
     expect(diagnostics.length).toBeGreaterThan(1000);

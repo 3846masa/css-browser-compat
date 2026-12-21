@@ -255,9 +255,6 @@ importers:
       common-tags:
         specifier: 1.8.2
         version: 1.8.2
-      postcss:
-        specifier: 8.5.35
-        version: 8.5.35
       tsdown:
         specifier: 0.23.10
         version: 0.23.10(@arethetypeswrong/core@0.18.5)(publint@0.3.25)(typescript@7.0.2)
@@ -305,6 +302,9 @@ importers:
         specifier: workspace:*
         version: link:../core
     devDependencies:
+      '@eslint/css-tree':
+        specifier: 4.1.5
+        version: 4.1.5
       '@types/node':
         specifier: 22.20.8
         version: 22.20.8

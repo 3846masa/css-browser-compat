@@ -1,9 +1,10 @@
 import * as csstree from '@eslint/css-tree';
 import postcss from 'postcss';
 import { describe, expect, test } from 'vitest';
-
 import { lint } from '~/core';
-import type { PostCssNodeLike, PostCssRootLike } from '~/postcss_document';
+
+import type { AdaptPostCssOptions, PostCssNodeLike, PostCssRootLike } from '../src/postcss_adapter';
+import { adaptPostCssRoot, mapEnd, mapStart } from '../src/postcss_adapter';
 
 function positionAt(code: string, offset: number): { column: number; line: number; offset: number } {
   const lines = code.slice(0, offset).split('\n');
@@ -25,7 +26,22 @@ function declaration(code: string, prop: string, value: string): PostCssNodeLike
   };
 }
 
-describe('lint with a PostCSS AST', () => {
+function lintPostCss(
+  code: string,
+  root: PostCssRootLike,
+  lintOptions: unknown = options,
+  adaptOptions: AdaptPostCssOptions = {},
+) {
+  const adapted = adaptPostCssRoot(code, root, adaptOptions);
+  return lint(adapted.code, adapted.ast, lintOptions, {
+    suppressedFeatureIds: adapted.suppressedFeatureIds,
+  }).map((diagnostic) => {
+    const start = mapStart(adapted.origins, diagnostic.start);
+    return { ...diagnostic, end: Math.max(start, mapEnd(adapted.origins, diagnostic.end)), start };
+  });
+}
+
+describe('PostCSS adapter', () => {
   test('reads rules and declarations from a PostCSS root', () => {
     const code = '.a {\n  text-wrap: balance;\n}\n';
     const root: PostCssRootLike = {
@@ -41,7 +57,7 @@ describe('lint with a PostCSS AST', () => {
       type: 'root',
     };
 
-    const diagnostics = lint(code, root, options);
+    const diagnostics = lintPostCss(code, root);
     expect(diagnostics.map((diagnostic) => diagnostic.featureId)).toEqual([
       'properties.text-wrap',
       'properties.text-wrap.balance',
@@ -52,7 +68,7 @@ describe('lint with a PostCSS AST', () => {
     });
   });
 
-  test('flattens nested roots and keeps declaration-only roots', () => {
+  test('wraps declaration-only roots', () => {
     const code = 'styled.div`\n  text-wrap: balance;\n`;\n';
     const root: PostCssRootLike = {
       nodes: [
@@ -66,7 +82,7 @@ describe('lint with a PostCSS AST', () => {
       type: 'root',
     };
 
-    expect(lint(code, root, options).map((diagnostic) => diagnostic.featureId)).toContain('properties.text-wrap');
+    expect(lintPostCss(code, root).map((diagnostic) => diagnostic.featureId)).toContain('properties.text-wrap');
   });
 
   test('masks interpolations while keeping positions', () => {
@@ -84,7 +100,7 @@ describe('lint with a PostCSS AST', () => {
       type: 'root',
     };
 
-    const balance = lint(code, root, options).find(
+    const balance = lintPostCss(code, root).find(
       (diagnostic) => diagnostic.featureId === 'properties.text-wrap.balance',
     );
     expect(balance).toMatchObject({
@@ -111,14 +127,14 @@ describe('lint with a PostCSS AST', () => {
     };
 
     // Styled syntax markers are enough to detect CSS-in-JS.
-    expect(lint(code, root, options).map((diagnostic) => diagnostic.featureId)).not.toContain('selectors.nesting');
+    expect(lintPostCss(code, root).map((diagnostic) => diagnostic.featureId)).not.toContain('selectors.nesting');
 
     const plainRoot: PostCssRootLike = {
       ...root,
       nodes: [{ ...(root.nodes?.[0] as PostCssNodeLike), raws: {} }],
       raws: {},
     };
-    expect(lint(code, plainRoot, options).map((diagnostic) => diagnostic.featureId)).toContain('selectors.nesting');
+    expect(lintPostCss(code, plainRoot).map((diagnostic) => diagnostic.featureId)).toContain('selectors.nesting');
   });
 
   test('reads object notation from a PostCSS document', () => {
@@ -130,7 +146,7 @@ describe('lint with a PostCSS AST', () => {
     };
 
     // A document is scanned for object notation even without `cssInJs`.
-    const diagnostics = lint(code, root, options);
+    const diagnostics = lintPostCss(code, root);
     expect(diagnostics[0]).toMatchObject({
       featureId: 'properties.text-wrap',
       start: code.indexOf('textWrap'),
@@ -161,7 +177,7 @@ describe('lint with a PostCSS AST', () => {
       type: 'root',
     };
 
-    const diagnostics = lint(code, root, options);
+    const diagnostics = lintPostCss(code, root);
     expect(diagnostics[0]).toMatchObject({
       end: code.indexOf('text-wrap') + 'text-wrap'.length,
       start: code.indexOf('text-wrap'),
@@ -169,10 +185,6 @@ describe('lint with a PostCSS AST', () => {
     expect(diagnostics.find((diagnostic) => diagnostic.featureId === 'properties.text-wrap.balance')?.start).toBe(
       code.indexOf('balance'),
     );
-  });
-
-  test('rejects an unknown AST shape', () => {
-    expect(() => lint('a {}', { type: 'weird' } as never, options)).toThrow(/positions/);
   });
 
   test('matches the CSSTree path for plain CSS', () => {
@@ -189,9 +201,10 @@ describe('lint with a PostCSS AST', () => {
 
     for (const code of corpus) {
       const ast = csstree.parse(code, { positions: true }) as never;
-      const postcssRoot = postcss.parse(code, { from: 'test.css' });
 
-      expect(lint(code, postcssRoot, parityOptions), code).toEqual(lint(code, ast, parityOptions));
+      expect(lintPostCss(code, postcss.parse(code, { from: 'test.css' }), parityOptions), code).toEqual(
+        lint(code, ast, parityOptions),
+      );
     }
   });
 
@@ -206,8 +219,12 @@ describe('lint with a PostCSS AST', () => {
     ].join('\n');
     const root = postcss.parse(code, { from: 'test.scss' });
 
-    const ids = lint(code, root, { browserslist: 'ie 8' }).map((diagnostic) => diagnostic.featureId);
+    const ids = lintPostCss(code, root, { browserslist: 'ie 8' }, { preprocessor: true }).map(
+      (diagnostic) => diagnostic.featureId,
+    );
     expect(ids).toContain('properties.text-wrap');
+    // Declarations of an inlined mixin are still analysed.
+    expect(ids).toContain('properties.border-radius');
     // @mixin is inlined as a preprocessor block, not reported as a CSS at-rule.
     expect(ids).not.toContain('at-rules.mixin');
   });
@@ -216,46 +233,9 @@ describe('lint with a PostCSS AST', () => {
     const code = '@mixin {}\n';
     const root = postcss.parse(code, { from: 'test.css' });
 
-    expect(lint(code, root, { browserslist: 'ie 8' }).map((diagnostic) => diagnostic.featureId)).toContain(
+    expect(lintPostCss(code, root, { browserslist: 'ie 8' }).map((diagnostic) => diagnostic.featureId)).toContain(
       'at-rules.mixin',
     );
-  });
-
-  test('suppresses & in every rule below a CSS-in-JS component', () => {
-    const code = 'const A = styled.div`\n  .x { &:hover { color: red; } }\n`;\n';
-    const root = postcss.parse('', { from: 'test.tsx' }) as PostCssRootLike;
-    const templateStart = code.indexOf('`') + 1;
-    const ruleStart = code.indexOf('.x');
-    const nestedStart = code.indexOf('&:hover');
-
-    root.nodes = [
-      {
-        nodes: [
-          {
-            nodes: [
-              {
-                nodes: [],
-                raws: {},
-                selector: '&:hover',
-                source: { start: positionAt(code, nestedStart) },
-                type: 'rule',
-              },
-            ],
-            raws: {},
-            selector: '.x',
-            source: { start: positionAt(code, ruleStart) },
-            type: 'rule',
-          },
-        ],
-        raws: { isRuleLike: true, styledSyntaxIsComponent: true },
-        source: { start: positionAt(code, templateStart) },
-        type: 'root',
-      },
-    ];
-
-    expect(
-      lint(code, root, { browserslist: 'ie 8' }, { filename: 'test.tsx' }).map((diagnostic) => diagnostic.featureId),
-    ).not.toContain('selectors.nesting');
   });
 
   test('keeps literal interpolations analysable', () => {
@@ -273,7 +253,7 @@ describe('lint with a PostCSS AST', () => {
       type: 'root',
     };
 
-    expect(lint(code, root, { browserslist: 'ie 8' }).map((diagnostic) => diagnostic.featureId)).toContain(
+    expect(lintPostCss(code, root, { browserslist: 'ie 8' }).map((diagnostic) => diagnostic.featureId)).toContain(
       'types.transform-function.rotate',
     );
   });

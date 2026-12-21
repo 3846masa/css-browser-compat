@@ -18,12 +18,6 @@ export type Declaration = BaseNode<CssDeclaration> & {
       }
     | undefined;
   prop: string;
-  /**
-   * Length of the property name in the source. It differs from `prop.length`
-   * when the source spelling is not the normalised CSS name (e.g. the
-   * `textWrap` object key of a CSS-in-JS style object).
-   */
-  propEndIndex?: number;
   type: 'decl';
   value: string;
   valueNode: csstree.Raw | csstree.Value;
@@ -32,12 +26,6 @@ export type Declaration = BaseNode<CssDeclaration> & {
 
 export type Rule = BaseNode<CssRule> & {
   each: (callback: (node: DocumentNode, index: number) => unknown) => void;
-  /**
-   * True when `&` in this rule is expanded by the surrounding toolchain
-   * (styled-components/emotion or a CSS preprocessor) instead of being native
-   * CSS nesting.
-   */
-  expandsNesting?: boolean;
   nodes: DocumentNode[];
   prelude: csstree.Raw | csstree.SelectorList;
   selector: string;
@@ -81,7 +69,7 @@ function requireLoc(node: csstree.CssNode): NonNullable<csstree.CssNode['loc']> 
   return node.loc;
 }
 
-export class SourceView {
+class SourceView {
   constructor(protected readonly source: string) {}
 
   protected slice(node: csstree.CssNode): string {

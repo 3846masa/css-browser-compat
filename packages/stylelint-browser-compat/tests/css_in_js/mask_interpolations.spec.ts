@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 
-import { maskInterpolations, maskPreprocessorSyntax } from '~/css_in_js/mask_interpolations';
+import { maskInterpolations, maskPreprocessorSyntax } from '../../src/css_in_js/mask_interpolations';
 
 function newlineIndexes(text: string): number[] {
   const indexes: number[] = [];

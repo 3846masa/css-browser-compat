@@ -28,7 +28,7 @@ stylelint と @eslint/css のための、CSS の互換性を検出するもう�
 ### stylelint
 
 ```bash
-$ npm install --dev stylelint stylelint-browser-compat
+$ npm install --dev stylelint stylelint-browser-compat @eslint/css-tree
 ```
 
 ```js

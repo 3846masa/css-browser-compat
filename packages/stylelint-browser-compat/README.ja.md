@@ -18,7 +18,7 @@ CSS 機能の互換性を検出する、もう一つの stylelint ルールで�
 ## インストール
 
 ```bash
-$ npm install --dev stylelint stylelint-browser-compat
+$ npm install --dev stylelint stylelint-browser-compat @eslint/css-tree
 ```
 
 v1 から移行する場合は [MIGRATION.ja.md](./MIGRATION.ja.md) を参照してください。

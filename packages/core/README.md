@@ -13,7 +13,7 @@ Yet another CSS compatibility checker, shared by the stylelint and ESLint adapte
 > [!NOTE]
 > This project was built entirely by a coding agent. USE AT YOUR OWN RISK.
 
-The package consumes a [CSSTree](https://github.com/csstree/csstree)-compatible AST (from [`@eslint/css-tree`](https://github.com/eslint/csstree), which is also what `@eslint/css` provides) or a [PostCSS](https://postcss.org/) root/document (what stylelint and its custom syntaxes provide), and checks it against [@mdn/browser-compat-data](https://github.com/mdn/browser-compat-data). It does not depend on any linter.
+The package consumes a [CSSTree](https://github.com/csstree/csstree)-compatible AST (from [`@eslint/css-tree`](https://github.com/eslint/csstree), which is also what `@eslint/css` provides) and checks it against [@mdn/browser-compat-data](https://github.com/mdn/browser-compat-data). It does not depend on any linter.
 
 ## Install
 
@@ -49,11 +49,10 @@ for (const diagnostic of diagnostics) {
 Returns `Diagnostic[]`.
 
 - `code` (`string`) - the source text the AST was parsed from.
-- `ast` (`StyleSheetLike | PostCssRootLike`) - a CSSTree-compatible stylesheet parsed with positions (e.g. by `@eslint/css-tree`, or the AST from `@eslint/css`), or a PostCSS root/document (e.g. from stylelint and its custom syntaxes).
+- `ast` (`StyleSheetLike`) - a CSSTree-compatible stylesheet parsed with positions (e.g. by `@eslint/css-tree`, or the AST from `@eslint/css`).
 - `options` - the same options as the adapters (`browserslist`, `allow.features`, `allow.flagged`, `allow.partialImplementation`, `allow.prefix`).
 - `context.filename` (`string`, optional) - used by browserslist to resolve configuration relative to the file.
-- `context.cssInJs` (`boolean`, optional) - treat the document as CSS-in-JS: `&` is expanded by the library instead of being native nesting, and object-notation styles (`styled.div({...})`, `css({...})`) are analysed. A JS/TS filename and styled-syntax ASTs turn this on automatically.
-- `context.preprocessor` (`boolean`, optional) - treat the document as a CSS preprocessor source: control-flow at-rules are inlined, directive-only at-rules are skipped and `&` is not reported as native nesting. A preprocessor file extension turns this on automatically.
+- `context.suppressedFeatureIds` (`string[]`, optional) - feature ids the adapter knows are not real compatibility issues for this document (for example `selectors.nesting` for `&` expanded by a CSS-in-JS library or a preprocessor).
 
 It throws a `CompatError` (with a `code` such as `INVALID_AST`, `INVALID_OPTIONS`, `BROWSERSLIST`, `NO_TARGETS` or `TOO_DEEP`) for expected input errors, including a browserslist query that cannot be resolved.
 
@@ -84,12 +83,8 @@ The message builders used by the diagnostics.
 ## Architecture
 
 - `src/at-rules`, `src/properties`, `src/selectors` and `src/types` contain the feature collectors. They receive linter-independent AST views and return features with source offsets.
-- `src/document.ts` provides the CSSTree-backed document view; `src/postcss_document.ts` provides the PostCSS-backed one used by stylelint.
-- `src/css_in_js` extracts object-notation styles and masks interpolations.
 - `src/core.ts` turns collected features into diagnostics.
-- Tests live next to the feature tree under `tests` and run with [Vitest](https://vitest.dev/) against the core, without starting a linter. The AST is parsed with `@eslint/css-tree`, the same parser the ESLint adapter uses.
-
-See [docs/css-in-js.md](../../docs/css-in-js.md) for the CSS-in-JS and preprocessor design.
+- Tests live next to the feature tree under `tests` and run with [Vitest](https://vitest.dev/) against the core, without starting a linter. The AST is parsed with `@eslint/css-tree`, the same parser the adapters use.
 
 See [LIMITATIONS.md](./LIMITATIONS.md) for what can and cannot be detected from CSS syntax.
 

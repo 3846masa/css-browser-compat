@@ -1,8 +1,30 @@
-import { setBounded } from '~/cache_utils';
-import { maskInterpolations } from '~/css_in_js/mask_interpolations';
-import { isSpace, skipString, skipTemplate } from '~/css_in_js/scanner';
-import { debug } from '~/debug';
-import { assertNestingDepth } from '~/limits';
+import { CompatError } from '@3846masa/css-browser-compat';
+
+import { debug } from '../debug';
+
+import { maskInterpolations } from './mask_interpolations';
+import { isSpace, skipString, skipTemplate } from './scanner';
+
+const MAX_NESTING_DEPTH = 256;
+
+function assertNestingDepth(depth: number): void {
+  if (depth > MAX_NESTING_DEPTH) {
+    throw new CompatError(
+      'TOO_DEEP',
+      `The CSS-in-JS object is nested more than ${String(MAX_NESTING_DEPTH)} levels deep.`,
+    );
+  }
+}
+
+function setBounded<K, V>(map: Map<K, V>, key: K, value: V, max: number): void {
+  if (!map.has(key) && map.size >= max) {
+    const oldest = map.keys().next();
+    if (!oldest.done) {
+      map.delete(oldest.value);
+    }
+  }
+  map.set(key, value);
+}
 
 /**
  * Source-level description of a CSS-in-JS object literal. It intentionally
@@ -327,7 +349,7 @@ function parseObjectEntries(
   close: number,
   depth: number,
 ): CssObjectEntry[] {
-  assertNestingDepth(depth, 'CSS-in-JS object');
+  assertNestingDepth(depth);
   const entries: CssObjectEntry[] = [];
 
   for (const segment of splitTopLevel(masked, open + 1, close)) {

@@ -19,7 +19,7 @@ export function collectFeatures({ context, node }: Params): Feature[] {
     if (descriptorNameSet.has(delc.prop)) {
       featureGroups.push([
         {
-          endIndex: delc.propEndIndex ?? delc.prop.length,
+          endIndex: delc.prop.length,
           id: `at-rules.page.${delc.prop}`,
           index: 0,
           name: `"${delc.prop}" descriptor of the @page`,
@@ -32,7 +32,7 @@ export function collectFeatures({ context, node }: Params): Feature[] {
       if (descriptorNameSet.has(name)) {
         featureGroups.push([
           {
-            endIndex: delc.propEndIndex ?? delc.prop.length,
+            endIndex: delc.prop.length,
             id: `at-rules.page.${name}`,
             index: 0,
             name: `"${name}" descriptor of the @page`,

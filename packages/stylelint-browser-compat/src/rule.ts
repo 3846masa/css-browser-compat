@@ -2,6 +2,8 @@ import { CompatError, createLocator, lint, messages, validateOptions } from '@38
 import stylelint from 'stylelint';
 import type { Rule, RuleMeta } from 'stylelint';
 
+import { adaptPostCssRoot, mapEnd, mapStart } from './postcss_adapter';
+
 export const ruleName = 'plugin/browser-compat';
 
 export { messages };
@@ -9,6 +11,10 @@ export { messages };
 export const meta: RuleMeta = {
   url: 'https://github.com/3846masa/css-browser-compat',
 };
+
+const CSS_IN_JS_FILE = /\.[cm]?[jt]sx?$/;
+const PREPROCESSOR_FILE = /\.(?:less|sass|scss|sss|styl|stylus)$/i;
+const PREPROCESSOR_STYLE_LANG = new Set(['less', 'sass', 'scss', 'styl', 'stylus']);
 
 const rule: Rule<boolean> = (enabled, passedOptions) => {
   return (postcssRoot, postcssResult) => {
@@ -36,26 +42,28 @@ const rule: Rule<boolean> = (enabled, passedOptions) => {
       postcssRoot.parent?.type === 'document' ? postcssRoot.parent.source?.input : postcssRoot.source?.input;
     const code = input?.document ?? input?.css ?? postcssRoot.toString();
     const filename = input?.file;
-    // Vue/Svelte style blocks keep their own extension, so read `lang` from
-    // the document. Core also detects preprocessors from the file extension.
     const styleLang = /<style[^>]*\blang\s*=\s*["']([^"']+)["']/i.exec(code)?.[1]?.toLowerCase();
-    const preprocessor = styleLang != null && ['less', 'sass', 'scss', 'styl', 'stylus'].includes(styleLang);
+    const preprocessor =
+      (filename != null && PREPROCESSOR_FILE.test(filename)) ||
+      (styleLang != null && PREPROCESSOR_STYLE_LANG.has(styleLang));
+    const cssInJs = filename != null && CSS_IN_JS_FILE.test(filename);
 
     try {
-      // Custom syntaxes (postcss-styled-syntax, postcss-html, ...) can embed
-      // CSS in a JS/TS file. Core detects that from the filename and the AST.
-      const diagnostics = lint(code, postcssRoot, parseOptionsResult.data, {
+      // The adapter absorbs everything that is specific to PostCSS/custom
+      // syntaxes: masking, preprocessor at-rules, object notation and the
+      // position map. Core only receives a CSSTree stylesheet.
+      const adapted = adaptPostCssRoot(code, postcssRoot, { cssInJs, preprocessor });
+      const diagnostics = lint(adapted.code, adapted.ast, parseOptionsResult.data, {
         ...(filename == null ? {} : { filename }),
-        ...(preprocessor ? { preprocessor: true } : {}),
+        suppressedFeatureIds: adapted.suppressedFeatureIds,
       });
 
-      // Report explicit positions: custom syntaxes can put diagnostics
-      // outside the root stylelint handed us (e.g. object-notation styles in
-      // the JavaScript around a template literal).
       const locator = createLocator(code);
       for (const diagnostic of diagnostics) {
-        const start = locator.toPosition(diagnostic.start);
-        const end = locator.toPosition(diagnostic.end);
+        const startOffset = mapStart(adapted.origins, diagnostic.start);
+        const endOffset = Math.max(startOffset, mapEnd(adapted.origins, diagnostic.end));
+        const start = locator.toPosition(startOffset);
+        const end = locator.toPosition(endOffset);
         stylelint.utils.report({
           end: { column: end.column + 1, line: end.line },
           message: diagnostic.message,
