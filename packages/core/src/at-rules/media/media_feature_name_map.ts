@@ -46,6 +46,7 @@ export const mediaFeatureNameMap = new Map<string, string>([
   ['overflow-block', 'at-rules.media.overflow-block'],
   ['overflow-inline', 'at-rules.media.overflow-inline'],
   ['pointer', 'at-rules.media.pointer'],
+  ['prefers-bold-text', 'at-rules.media.prefers-bold-text'],
   ['prefers-color-scheme', 'at-rules.media.prefers-color-scheme'],
   ['prefers-contrast', 'at-rules.media.prefers-contrast'],
   ['prefers-reduced-data', 'at-rules.media.prefers-reduced-data'],
