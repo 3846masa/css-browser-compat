@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.1.1](https://github.com/3846masa/css-browser-compat/compare/v2.1.0...v2.1.1) (2026-12-21)
+
+### Bug Fixes
+
+- **npm:** update dependency @mdn/browser-compat-data to v8.1.14 ([#1408](https://github.com/3846masa/css-browser-compat/issues/1408)) ([2f41513](https://github.com/3846masa/css-browser-compat/commit/2f41513a0bc934be6eb2f77faee3f0465a76d61e))
+
 ## [2.1.0](https://github.com/3846masa/css-browser-compat/compare/v2.0.0...v2.1.0) (2026-12-20)
 
 ### Features

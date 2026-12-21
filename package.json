@@ -1,5 +1,5 @@
 {
-  "version": "2.1.0",
+  "version": "2.1.1",
   "private": true,
   "description": "Yet another CSS compatibility checker for stylelint and @eslint/css.",
   "license": "MIT",
