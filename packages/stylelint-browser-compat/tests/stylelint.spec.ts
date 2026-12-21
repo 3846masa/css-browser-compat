@@ -8,9 +8,8 @@ import sugarss from 'sugarss';
 import { describe, expect, test } from 'vitest';
 import { lint as lintCore } from '~/core';
 
-import { cssInJsSyntax } from '../src/css_in_js_syntax';
 import { plugin } from '../src/index';
-import { adaptPostCssRoot, mapEnd, mapStart } from '../src/postcss_adapter';
+import { adaptPostCssRoot } from '../src/postcss_adapter';
 
 const htmlSyntax = { parse: postcssHtml.parse, stringify: postcssHtml.stringify };
 
@@ -246,47 +245,15 @@ const C = styled.div\`
     expect(warnings?.map((warning) => warning.featureId)).toContain('types.angle.deg');
   });
 
-  test('lints object-only files through the CSS-in-JS syntax', async () => {
-    const code = `const A = styled.div({ textWrap: 'balance' });\n`;
-    const warnings = await lint(code, { ...issueOptions, filename: 'e.tsx', syntax: cssInJsSyntax });
-
-    expect(warnings).toContainEqual(
-      expect.objectContaining({
-        column: code.indexOf('textWrap') + 1,
-        featureId: 'properties.text-wrap',
-        line: 1,
-      }),
-    );
-  });
-
   test('does not duplicate diagnostics when templates and objects are mixed', async () => {
     const code = `const A = styled.div({ textWrap: 'balance' });
 const B = styled.div\`
   color: red;
 \`;
 `;
-    const warnings = await lint(code, { ...issueOptions, filename: 'e.tsx', syntax: cssInJsSyntax });
+    const warnings = await lint(code, { ...issueOptions, filename: 'e.tsx', syntax: styledSyntax });
 
     expect(warnings?.filter((warning) => warning.featureId === 'properties.text-wrap')).toHaveLength(1);
-  });
-
-  test('analyses object-only documents through the core API', () => {
-    const code = 'const A = styled.div({ textWrap: "balance" });\n';
-    const adapted = adaptPostCssRoot(code, styledSyntax.parse(code), { cssInJs: true });
-    const diagnostics = lintCore(adapted.code, adapted.ast, issueOptions, {
-      suppressedFeatureIds: adapted.suppressedFeatureIds,
-    }).map((diagnostic) => {
-      const start = mapStart(adapted.origins, diagnostic.start);
-      return { ...diagnostic, end: Math.max(start, mapEnd(adapted.origins, diagnostic.end)), start };
-    });
-
-    expect(diagnostics).toContainEqual(
-      expect.objectContaining({
-        end: code.indexOf('textWrap') + 'textWrap'.length,
-        featureId: 'properties.text-wrap',
-        start: code.indexOf('textWrap'),
-      }),
-    );
   });
 });
 

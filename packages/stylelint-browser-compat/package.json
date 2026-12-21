@@ -28,10 +28,6 @@
       "types": "./lib/index.d.ts",
       "import": "./lib/index.js"
     },
-    "./css-in-js": {
-      "types": "./lib/css_in_js_syntax.d.ts",
-      "import": "./lib/css_in_js_syntax.js"
-    },
     "./package.json": "./package.json"
   },
   "main": "./lib/index.js",
@@ -69,14 +65,7 @@
   },
   "peerDependencies": {
     "@eslint/css-tree": ">=4.0.0",
-    "postcss": "^8.4.0",
-    "postcss-styled-syntax": ">=0.7.0",
     "stylelint": ">=14.16.0"
-  },
-  "peerDependenciesMeta": {
-    "postcss-styled-syntax": {
-      "optional": true
-    }
   },
   "engines": {
     "node": ">=22.0.0"
