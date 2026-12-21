@@ -22,7 +22,12 @@ testRule({
       column: 7,
       endLine: 1,
       endColumn: 21,
-      message: messages.rejected('properties.row-rule-inset', '"row-rule-inset" property', 'IE 8', ''),
+      message: messages.rejected(
+        'properties.row-rule-inset',
+        '"row-rule-inset" property',
+        'IE 8',
+        'https://developer.mozilla.org/docs/Web/CSS/Reference/Properties/row-rule-inset',
+      ),
     },
   ],
 });

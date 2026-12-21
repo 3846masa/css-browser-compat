@@ -25,6 +25,45 @@ type Params = {
   parent: import('~/document').Declaration;
 };
 
+const SUBSTITUTION_FUNCTION_NAMES = new Set(['attr', 'env', 'var']);
+
+/**
+ * Detect a substitution function nested in the first argument, e.g.
+ * `var(var(--name))` or `env(var(--name), 1em)`. The fallback after the comma
+ * has always accepted nested references, so only the first argument counts.
+ */
+function collectNestedReferenceFeatures({ functionName, node, parent }: Params): Feature[] {
+  const id = `types.${functionName}.nested_references`;
+  if (getCompatIdentifier(id) == null) {
+    return [];
+  }
+
+  const firstArgument: import('~/value_parser').Node[] = [];
+  for (const child of node.nodes) {
+    if (child.type === 'div' && child.value === ',') {
+      break;
+    }
+    firstArgument.push(child);
+  }
+
+  const nested = firstArgument.find(
+    (child) => child.type === 'function' && SUBSTITUTION_FUNCTION_NAMES.has(child.value.toLowerCase()),
+  );
+  if (nested == null) {
+    return [];
+  }
+
+  return [
+    {
+      endIndex: offset(parent, nested.sourceEndIndex),
+      id,
+      index: offset(parent, nested.sourceIndex),
+      name: `nested substitution function in the first argument of ${functionName}()`,
+      node: parent,
+    },
+  ];
+}
+
 export function collectFeatures({ functionName, node, parent }: Params): Feature[] {
   const featureGroups: Feature[][] = [];
 
@@ -150,6 +189,11 @@ export function collectFeatures({ functionName, node, parent }: Params): Feature
         });
       }
       featureGroups.push(features);
+      featureGroups.push(collectNestedReferenceFeatures({ functionName, node, parent }));
+      break;
+    }
+    case 'var': {
+      featureGroups.push(collectNestedReferenceFeatures({ functionName, node, parent }));
       break;
     }
     case 'url': {

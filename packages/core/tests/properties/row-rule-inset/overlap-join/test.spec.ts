@@ -31,7 +31,7 @@ testRule({
         'properties.row-rule-inset.overlap-join',
         '"overlap-join" value specified as row-rule-inset',
         'IE 8',
-        '',
+        'https://developer.mozilla.org/docs/Web/CSS/Reference/Properties/row-rule-inset',
       ),
     },
   ],

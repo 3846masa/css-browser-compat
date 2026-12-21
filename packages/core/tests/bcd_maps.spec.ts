@@ -110,6 +110,7 @@ const MEDIA_ENTRY_ALLOWLIST = new Set([
   'at-rules.media.display-mode.standalone',
   'at-rules.media.display-mode.window-controls-overlay',
   'at-rules.media.prefers-color-scheme.respects-inherited-scheme',
+  'at-rules.media.prefers-color-scheme.respects-meta-color-scheme',
   // Entries handled by dedicated collectors or metadata, not by a name map.
   'at-rules.media.media_features',
   'at-rules.media.media_query_values',

@@ -39,7 +39,7 @@ The following features cannot be determined from syntax alone, so they are detec
 
 ## Features covered by accept tests only
 
-All 246 entries. An `accept` test only verifies that the syntax produces no warning.
+All 253 entries. An `accept` test only verifies that the syntax produces no warning.
 
 ### Supported by every target browser; no rejecting case can be written.
 
@@ -176,6 +176,7 @@ All 246 entries. An `accept` test only verifies that the syntax produces no warn
 ### Depends on DOM structure/state or browser internals; not decidable from CSS syntax.
 
 - `at-rules.media.prefers-color-scheme.respects-inherited-scheme`
+- `at-rules.media.prefers-color-scheme.respects-meta-color-scheme`
 - `at-rules.page.page-margin-safety`
 - `at-rules.view-transition.navigation`
 - `properties.anchor-name.position_after_layout`
@@ -197,6 +198,9 @@ All 246 entries. An `accept` test only verifies that the syntax produces no warn
 - `properties.white-space.textarea_support`
 - `properties.writing-mode.vertical_oriented_form_controls`
 - `properties.writing-mode.vertical_oriented_table_cells`
+- `selectors.view-transition-image-pair.inherits_animation_timing_properties`
+- `selectors.view-transition-new.inherits_animation_timing_properties`
+- `selectors.view-transition-old.inherits_animation_timing_properties`
 
 ### Depends on selector matching rules or DOM state.
 
@@ -260,13 +264,17 @@ All 246 entries. An `accept` test only verifies that the syntax produces no warn
 - `properties.justify-items.context_block`
 - `properties.justify-self.context_block`
 - `properties.justify-self.context_position_absolute`
+- `properties.margin-trim.context_multicol`
 - `properties.place-self.context_position_absolute`
+- `properties.text-box.context_block`
+- `properties.text-box.context_inline`
 
 ### Depends on how color/numeric function arguments are interpreted.
 
 - `types.calc.color_component`
 - `types.calc.typed_division_produces_unitless_number`
 - `types.color.alpha`
+- `types.color.color-mix.requires_color_interpolation_method`
 - `types.color.color-mix.variadic_color_arguments`
 - `types.color.color.colorSpace_parameter_accepts_display-p3-linear_value`
 - `types.color.color.mixed_type_parameters`
@@ -292,7 +300,6 @@ All 246 entries. An `accept` test only verifies that the syntax produces no warn
 - `properties.resize.iframe_elements`
 - `properties.resize.replaced_elements`
 - `properties.text-box-trim.inline_elements`
-- `properties.text-box.inline_elements`
 - `selectors.first-letter.svg_text_element`
 - `selectors.first-line.svg_text_element`
 - `selectors.fullscreen.all_elements`

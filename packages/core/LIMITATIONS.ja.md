@@ -39,7 +39,7 @@
 
 ## accept テストのみでカバーしている機能
 
-全 246 件。`accept` テストは、その構文で警告が出ないことだけを検証します。
+全 253 件。`accept` テストは、その構文で警告が出ないことだけを検証します。
 
 ### すべての対象ブラウザでサポート済み。reject ケースが書けないもの。
 
@@ -176,6 +176,7 @@
 ### DOM の構造・状態やブラウザ内部に依存。CSS 構文からは判定できない。
 
 - `at-rules.media.prefers-color-scheme.respects-inherited-scheme`
+- `at-rules.media.prefers-color-scheme.respects-meta-color-scheme`
 - `at-rules.page.page-margin-safety`
 - `at-rules.view-transition.navigation`
 - `properties.anchor-name.position_after_layout`
@@ -197,6 +198,9 @@
 - `properties.white-space.textarea_support`
 - `properties.writing-mode.vertical_oriented_form_controls`
 - `properties.writing-mode.vertical_oriented_table_cells`
+- `selectors.view-transition-image-pair.inherits_animation_timing_properties`
+- `selectors.view-transition-new.inherits_animation_timing_properties`
+- `selectors.view-transition-old.inherits_animation_timing_properties`
 
 ### セレクタのマッチ規則や DOM の状態に依存。
 
@@ -260,13 +264,17 @@
 - `properties.justify-items.context_block`
 - `properties.justify-self.context_block`
 - `properties.justify-self.context_position_absolute`
+- `properties.margin-trim.context_multicol`
 - `properties.place-self.context_position_absolute`
+- `properties.text-box.context_block`
+- `properties.text-box.context_inline`
 
 ### 色／数値関数の引数の解釈に依存。
 
 - `types.calc.color_component`
 - `types.calc.typed_division_produces_unitless_number`
 - `types.color.alpha`
+- `types.color.color-mix.requires_color_interpolation_method`
 - `types.color.color-mix.variadic_color_arguments`
 - `types.color.color.colorSpace_parameter_accepts_display-p3-linear_value`
 - `types.color.color.mixed_type_parameters`
@@ -292,7 +300,6 @@
 - `properties.resize.iframe_elements`
 - `properties.resize.replaced_elements`
 - `properties.text-box-trim.inline_elements`
-- `properties.text-box.inline_elements`
 - `selectors.first-letter.svg_text_element`
 - `selectors.first-line.svg_text_element`
 - `selectors.fullscreen.all_elements`
