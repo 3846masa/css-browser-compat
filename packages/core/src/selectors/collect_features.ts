@@ -91,9 +91,9 @@ export function collectFeatures({ node }: Params): Feature[] {
         break;
       }
       case 'nesting': {
-        // CSS-in-JS libraries expand `&` themselves, so it is not the native
-        // nesting selector there.
-        if (node.cssInJs === true) {
+        // CSS-in-JS libraries and preprocessors expand `&` themselves, so it
+        // is not the native nesting selector there.
+        if (node.expandsNesting === true) {
           break;
         }
         featureGroups.push([

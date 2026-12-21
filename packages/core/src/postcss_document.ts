@@ -1,7 +1,7 @@
 import * as csstree from '@eslint/css-tree';
 import type { Atrule as CssAtrule, Declaration as CssDeclaration, Rule as CssRule } from '@eslint/css-tree';
 
-import { maskInterpolations } from '~/css_in_js/mask_interpolations';
+import { maskPreprocessorSyntax } from '~/css_in_js/mask_interpolations';
 import { extractCssObjectEntries } from '~/css_in_js/object_notation';
 import type { CssObjectAtRule, CssObjectDeclaration, CssObjectEntry, CssObjectRule } from '~/css_in_js/object_notation';
 import { debug } from '~/debug';
@@ -147,6 +147,23 @@ function walkWrappedDeclarations(
   visit(nodes);
 }
 
+/** Preprocessor blocks whose contents are still authored CSS. */
+const TRANSPARENT_AT_RULES = new Set(['at-root', 'each', 'else', 'for', 'function', 'if', 'mixin', 'while']);
+
+/** Preprocessor directives that produce no CSS we can analyse. */
+const SKIPPED_AT_RULES = new Set([
+  'content',
+  'debug',
+  'error',
+  'extend',
+  'forward',
+  'include',
+  'plugin',
+  'return',
+  'use',
+  'warn',
+]);
+
 /**
  * PostCSS-backed view of the document. It keeps the collectors untouched
  * while reading the AST that stylelint (and its custom syntaxes) already
@@ -155,11 +172,17 @@ function walkWrappedDeclarations(
 export class PostCssDocumentView extends SourceView {
   private readonly cssInJs: boolean;
   private readonly lineStarts: number[];
+  private readonly preprocessor: boolean;
 
-  constructor(source: string, root: PostCssRootLike, options: { cssInJs?: boolean | undefined } = {}) {
+  constructor(
+    source: string,
+    root: PostCssRootLike,
+    options: { cssInJs?: boolean | undefined; preprocessor?: boolean | undefined } = {},
+  ) {
     super(source);
     this.lineStarts = lineStartsOf(source);
     this.cssInJs = options.cssInJs ?? hasStyledSyntax(root);
+    this.preprocessor = options.preprocessor ?? false;
   }
 
   private offsetOf(position: PostCssPosition | undefined): number {
@@ -255,7 +278,9 @@ export class PostCssDocumentView extends SourceView {
       assertNestingDepth(state.depth, 'stylesheet');
       switch (node.type) {
         case 'atrule': {
-          target.push(this.wrapAtRule(node, state));
+          if (!this.preprocessor || !this.appendPreprocessorAtRule(node, target, state)) {
+            target.push(this.wrapAtRule(node, state));
+          }
           break;
         }
         case 'decl': {
@@ -286,12 +311,46 @@ export class PostCssDocumentView extends SourceView {
     }
   }
 
+  /**
+   * Inline preprocessor control flow and mixin definitions, and drop
+   * directive-only at-rules. Returns true when the node was consumed.
+   *
+   * It only runs for inputs classified as preprocessors: `@mixin` and
+   * `@function` are real CSS at-rules too, so plain CSS keeps reporting them.
+   */
+  private appendPreprocessorAtRule(node: PostCssNodeLike, target: DocumentNode[], state: WrapState): boolean {
+    const name = (node.name ?? '').toLowerCase();
+    const raws = node.raws ?? {};
+
+    if (typeof raws['afterName'] === 'string' && raws['afterName'].includes(':')) {
+      // Less variable (`@color: red`).
+      debug('skipping preprocessor variable @%s', name);
+      return true;
+    }
+    if (raws['identifier'] === '.' || raws['identifier'] === '#') {
+      // Less mixin call (`.mixin(4px)`).
+      debug('skipping preprocessor mixin call @%s', name);
+      return true;
+    }
+    if (TRANSPARENT_AT_RULES.has(name)) {
+      if (node.nodes != null) {
+        this.appendNodes(node.nodes, target, state);
+      }
+      return true;
+    }
+    if (SKIPPED_AT_RULES.has(name)) {
+      debug('skipping preprocessor directive @%s', name);
+      return true;
+    }
+    return false;
+  }
+
   private wrapAtRule(node: PostCssNodeLike, state: WrapState): AtRule {
     const start = this.requireStart(node);
     const name = (node.name ?? '').toLowerCase();
     const params = node.params ?? '';
     const paramsStart = Math.max(start + 1 + name.length, this.source.indexOf(params, start + 1 + name.length));
-    const maskedParams = maskInterpolations(params);
+    const maskedParams = maskPreprocessorSyntax(params);
     const prelude = this.parseAtRulePrelude(start, name, maskedParams, paramsStart);
     const children: DocumentNode[] = [];
     // An at-rule does not add a selector nesting level: `&` directly inside
@@ -349,7 +408,7 @@ export class PostCssDocumentView extends SourceView {
       }
     }
     const valueEnd = valueStart + rawValue.length;
-    const value = maskInterpolations(rawValue);
+    const value = maskPreprocessorSyntax(rawValue);
 
     let important: Declaration['important'];
     if (node.important === true) {
@@ -377,14 +436,19 @@ export class PostCssDocumentView extends SourceView {
 
   private wrapRule(node: PostCssNodeLike, state: WrapState): Rule {
     const start = this.requireStart(node);
-    const selector = maskInterpolations(node.selector ?? '');
+    const selector = maskPreprocessorSyntax(node.selector ?? '');
     const prelude = this.parseSelectorPrelude(selector, start);
     const children: DocumentNode[] = [];
-    this.appendNodes(node.nodes ?? [], children, { componentRoot: false, depth: state.depth + 1 });
+    // Stay in the component/preprocessor context: nested rules are still
+    // expanded by the same toolchain.
+    this.appendNodes(node.nodes ?? [], children, {
+      componentRoot: state.componentRoot,
+      depth: state.depth + 1,
+    });
 
     return {
       cssNode: node as unknown as CssRule,
-      ...(this.cssInJs && state.componentRoot ? { cssInJs: true } : {}),
+      ...(this.preprocessor || (this.cssInJs && state.componentRoot) ? { expandsNesting: true } : {}),
       each: (callback) => {
         eachNodes(children, callback);
       },
@@ -432,12 +496,12 @@ export class PostCssDocumentView extends SourceView {
     const { children: entries, selector, selectorEnd, selectorStart } = entry;
     const children: DocumentNode[] = [];
     for (const child of entries) {
-      this.appendObjectEntry(child, children, state.depth + 1, false);
+      this.appendObjectEntry(child, children, state.depth + 1, state.componentRoot);
     }
 
     return {
       cssNode: { type: 'Rule' } as unknown as CssRule,
-      ...(this.cssInJs && state.componentRoot ? { cssInJs: true } : {}),
+      ...(this.preprocessor || (this.cssInJs && state.componentRoot) ? { expandsNesting: true } : {}),
       each: (callback) => {
         eachNodes(children, callback);
       },
@@ -456,7 +520,7 @@ export class PostCssDocumentView extends SourceView {
     for (const child of entries) {
       this.appendObjectEntry(child, children, state.depth + 1, state.componentRoot);
     }
-    const maskedParams = maskInterpolations(params);
+    const maskedParams = maskPreprocessorSyntax(params);
     const prelude = this.parseAtRulePrelude(start, name, maskedParams, paramsStart);
 
     return {
@@ -564,7 +628,7 @@ export class PostCssDocumentView extends SourceView {
 export function createPostCssDocumentView(
   source: string,
   ast: PostCssRootLike,
-  options: { cssInJs?: boolean | undefined } = {},
+  options: { cssInJs?: boolean | undefined; preprocessor?: boolean | undefined } = {},
 ): PostCssDocumentView {
   return new PostCssDocumentView(source, ast, options);
 }

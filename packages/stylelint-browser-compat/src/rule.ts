@@ -36,11 +36,18 @@ const rule: Rule<boolean> = (enabled, passedOptions) => {
       postcssRoot.parent?.type === 'document' ? postcssRoot.parent.source?.input : postcssRoot.source?.input;
     const code = input?.document ?? input?.css ?? postcssRoot.toString();
     const filename = input?.file;
+    // Vue/Svelte style blocks keep their own extension, so read `lang` from
+    // the document. Core also detects preprocessors from the file extension.
+    const styleLang = /<style[^>]*\blang\s*=\s*["']([^"']+)["']/i.exec(code)?.[1]?.toLowerCase();
+    const preprocessor = styleLang != null && ['less', 'sass', 'scss', 'styl', 'stylus'].includes(styleLang);
 
     try {
       // Custom syntaxes (postcss-styled-syntax, postcss-html, ...) can embed
       // CSS in a JS/TS file. Core detects that from the filename and the AST.
-      const diagnostics = lint(code, postcssRoot, parseOptionsResult.data, filename == null ? {} : { filename });
+      const diagnostics = lint(code, postcssRoot, parseOptionsResult.data, {
+        ...(filename == null ? {} : { filename }),
+        ...(preprocessor ? { preprocessor: true } : {}),
+      });
 
       // Report explicit positions: custom syntaxes can put diagnostics
       // outside the root stylelint handed us (e.g. object-notation styles in

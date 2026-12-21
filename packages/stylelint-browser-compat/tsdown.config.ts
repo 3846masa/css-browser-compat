@@ -6,7 +6,7 @@ export default defineConfig({
     neverBundle: ['@3846masa/css-browser-compat'],
   },
   dts: { tsconfig: 'tsconfig.build.json' },
-  entry: ['src/index.ts'],
+  entry: ['src/index.ts', 'src/css_in_js_syntax.ts'],
   format: 'esm',
   outDir: 'lib',
   outExtensions: () => ({ dts: '.d.ts', js: '.js' }),

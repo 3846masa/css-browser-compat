@@ -1,5 +1,6 @@
 import { setBounded } from '~/cache_utils';
 import { maskInterpolations } from '~/css_in_js/mask_interpolations';
+import { isSpace, skipString, skipTemplate } from '~/css_in_js/scanner';
 import { debug } from '~/debug';
 import { assertNestingDepth } from '~/limits';
 
@@ -40,75 +41,11 @@ export type CssObjectEntry = CssObjectAtRule | CssObjectDeclaration | CssObjectR
 
 const OBJECT_CALL = /\b(?:styled|css)\b/g;
 
-function isSpace(character: string | undefined): boolean {
-  return character === ' ' || character === '\t' || character === '\n' || character === '\r' || character === '\f';
-}
-
 function skipSpaces(source: string, index: number): number {
   let cursor = index;
   while (cursor < source.length && isSpace(source[cursor])) {
     cursor += 1;
   }
-  return cursor;
-}
-
-function skipString(source: string, index: number): number {
-  const quote = source[index] as string;
-  let cursor = index + 1;
-  while (cursor < source.length) {
-    const character = source[cursor];
-    if (character === '\\') {
-      cursor += 2;
-      continue;
-    }
-    if (character === quote) {
-      return cursor + 1;
-    }
-    if (character === '\n') {
-      return cursor;
-    }
-    cursor += 1;
-  }
-  return cursor;
-}
-
-function skipTemplate(source: string, index: number): number {
-  let cursor = index + 1;
-  let expressionDepth = 0;
-
-  while (cursor < source.length) {
-    const character = source[cursor];
-    if (character === '\\') {
-      cursor += 2;
-      continue;
-    }
-    if (expressionDepth === 0) {
-      if (character === '`') {
-        return cursor + 1;
-      }
-      if (character === '$' && source[cursor + 1] === '{') {
-        expressionDepth = 1;
-        cursor += 2;
-        continue;
-      }
-      cursor += 1;
-      continue;
-    }
-
-    if (character === '{') {
-      expressionDepth += 1;
-    } else if (character === '}') {
-      expressionDepth -= 1;
-    } else if (character === '`') {
-      cursor = skipTemplate(source, cursor);
-      continue;
-    } else if (character === '"' || character === "'") {
-      cursor = skipString(source, cursor);
-      continue;
-    }
-    cursor += 1;
-  }
-
   return cursor;
 }
 

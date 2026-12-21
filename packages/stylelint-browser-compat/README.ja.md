@@ -61,7 +61,21 @@ export default {
 };
 ```
 
-object 記法（`styled.div({ ... })`、`css({ ... })`）も JavaScript のソースから読み取ります。設計は [docs/css-in-js.md](../../docs/css-in-js.md)、スキップされる内容は [LIMITATIONS.ja.md](./LIMITATIONS.ja.md) を参照してください。
+object 記法（`styled.div({ ... })`、`css({ ... })`）も JavaScript のソースから読み取ります。object 記法だけのファイルを検査する場合は、ルールが訪問できる空の root を追加する同梱の構文を使います。
+
+```js
+import { cssInJsSyntax } from 'stylelint-browser-compat/css-in-js';
+
+export default {
+  customSyntax: cssInJsSyntax,
+  plugins: ['stylelint-browser-compat'],
+  rules: {
+    'plugin/browser-compat': [true, { browserslist: ['iOS >= 15'] }],
+  },
+};
+```
+
+設計は [docs/css-in-js.md](../../docs/css-in-js.md)、スキップされる内容は [LIMITATIONS.ja.md](./LIMITATIONS.ja.md) を参照してください。
 
 ## オプション
 

@@ -53,6 +53,7 @@ for (const diagnostic of diagnostics) {
 - `options` - アダプタと同じオプション（`browserslist`、`allow.features`、`allow.flagged`、`allow.partialImplementation`、`allow.prefix`）。
 - `context.filename`（`string`、任意）- browserslist がファイルからの相対で設定を解決するために使います。
 - `context.cssInJs`（`boolean`、任意）- ドキュメントを CSS-in-JS として扱います。`&` は native nesting ではなくライブラリが展開するものとなり、object 記法（`styled.div({...})`、`css({...})`）も解析します。JS/TS のファイル名と styled 構文の AST では自動的に有効になります。
+- `context.preprocessor`（`boolean`、任意）- ドキュメントを CSS プリプロセッサのソースとして扱います。制御構文の at-rule はインライン化され、ディレクティブのみの at-rule はスキップされ、`&` は native nesting として報告されません。プリプロセッサの拡張子では自動的に有効になります。
 
 想定される入力エラー（解決できない browserslist クエリを含む）では、`INVALID_AST`、`INVALID_OPTIONS`、`BROWSERSLIST`、`NO_TARGETS`、`TOO_DEEP` などの `code` を持つ `CompatError` を投げます。
 

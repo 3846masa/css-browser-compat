@@ -53,6 +53,7 @@ Returns `Diagnostic[]`.
 - `options` - the same options as the adapters (`browserslist`, `allow.features`, `allow.flagged`, `allow.partialImplementation`, `allow.prefix`).
 - `context.filename` (`string`, optional) - used by browserslist to resolve configuration relative to the file.
 - `context.cssInJs` (`boolean`, optional) - treat the document as CSS-in-JS: `&` is expanded by the library instead of being native nesting, and object-notation styles (`styled.div({...})`, `css({...})`) are analysed. A JS/TS filename and styled-syntax ASTs turn this on automatically.
+- `context.preprocessor` (`boolean`, optional) - treat the document as a CSS preprocessor source: control-flow at-rules are inlined, directive-only at-rules are skipped and `&` is not reported as native nesting. A preprocessor file extension turns this on automatically.
 
 It throws a `CompatError` (with a `code` such as `INVALID_AST`, `INVALID_OPTIONS`, `BROWSERSLIST`, `NO_TARGETS` or `TOO_DEEP`) for expected input errors, including a browserslist query that cannot be resolved.
 

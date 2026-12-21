@@ -61,7 +61,21 @@ export default {
 };
 ```
 
-Object notation (`styled.div({ ... })`, `css({ ... })`) is read from the JavaScript source too. See [docs/css-in-js.md](../../docs/css-in-js.md) for the design and [LIMITATIONS.md](./LIMITATIONS.md) for what is skipped.
+Object notation (`styled.div({ ... })`, `css({ ... })`) is read from the JavaScript source too. To lint files that contain only object notation, use the bundled syntax, which adds an empty root for the rule to visit:
+
+```js
+import { cssInJsSyntax } from 'stylelint-browser-compat/css-in-js';
+
+export default {
+  customSyntax: cssInJsSyntax,
+  plugins: ['stylelint-browser-compat'],
+  rules: {
+    'plugin/browser-compat': [true, { browserslist: ['iOS >= 15'] }],
+  },
+};
+```
+
+See [docs/css-in-js.md](../../docs/css-in-js.md) for the design and [LIMITATIONS.md](./LIMITATIONS.md) for what is skipped.
 
 ## Options
 

@@ -31,13 +31,13 @@ export type Declaration = BaseNode<CssDeclaration> & {
 };
 
 export type Rule = BaseNode<CssRule> & {
-  /**
-   * True for a rule written directly inside a CSS-in-JS component, where
-   * libraries such as styled-components expand `&` at build time. Native CSS
-   * nesting is not reported for those rules.
-   */
-  cssInJs?: boolean;
   each: (callback: (node: DocumentNode, index: number) => unknown) => void;
+  /**
+   * True when `&` in this rule is expanded by the surrounding toolchain
+   * (styled-components/emotion or a CSS preprocessor) instead of being native
+   * CSS nesting.
+   */
+  expandsNesting?: boolean;
   nodes: DocumentNode[];
   prelude: csstree.Raw | csstree.SelectorList;
   selector: string;

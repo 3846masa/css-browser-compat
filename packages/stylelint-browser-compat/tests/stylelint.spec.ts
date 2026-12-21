@@ -8,6 +8,7 @@ import sugarss from 'sugarss';
 import { describe, expect, test } from 'vitest';
 import { lint as lintCore } from '~/core';
 
+import { cssInJsSyntax } from '../src/css_in_js_syntax';
 import { plugin } from '../src/rule';
 
 const htmlSyntax = { parse: postcssHtml.parse, stringify: postcssHtml.stringify };
@@ -223,6 +224,51 @@ const C = styled.div\`
     expect(warnings?.some((warning) => warning.featureId === 'selectors.nesting')).toBe(false);
   });
 
+  test('suppresses & in nested rules of a CSS-in-JS component', async () => {
+    const code = `const A = styled.div\`
+  .x { &:hover { color: red; } }
+\`;
+`;
+    const warnings = await lint(code, { ...issueOptions, filename: 'e.tsx', syntax: styledSyntax });
+
+    expect(warnings?.some((warning) => warning.featureId === 'selectors.nesting')).toBe(false);
+  });
+
+  test('keeps literal interpolations analysable', async () => {
+    const code = `const A = styled.div\`
+  transform: \${\`rotate(45deg)\`};
+\`;
+`;
+    const warnings = await lint(code, { browserslist: 'ie 8', filename: 'e.tsx', syntax: styledSyntax });
+
+    expect(warnings?.map((warning) => warning.featureId)).toContain('types.transform-function.rotate');
+    expect(warnings?.map((warning) => warning.featureId)).toContain('types.angle.deg');
+  });
+
+  test('lints object-only files through the CSS-in-JS syntax', async () => {
+    const code = `const A = styled.div({ textWrap: 'balance' });\n`;
+    const warnings = await lint(code, { ...issueOptions, filename: 'e.tsx', syntax: cssInJsSyntax });
+
+    expect(warnings).toContainEqual(
+      expect.objectContaining({
+        column: code.indexOf('textWrap') + 1,
+        featureId: 'properties.text-wrap',
+        line: 1,
+      }),
+    );
+  });
+
+  test('does not duplicate diagnostics when templates and objects are mixed', async () => {
+    const code = `const A = styled.div({ textWrap: 'balance' });
+const B = styled.div\`
+  color: red;
+\`;
+`;
+    const warnings = await lint(code, { ...issueOptions, filename: 'e.tsx', syntax: cssInJsSyntax });
+
+    expect(warnings?.filter((warning) => warning.featureId === 'properties.text-wrap')).toHaveLength(1);
+  });
+
   test('analyses object-only documents through the core API', () => {
     const code = 'const A = styled.div({ textWrap: "balance" });\n';
     const document = styledSyntax.parse(code);
@@ -248,6 +294,34 @@ describe('preprocessors', () => {
 `;
     const warnings = await lint(code, { ...issueOptions, filename: 'e.scss', syntax: scss });
     expect(warnings).toContainEqual(expect.objectContaining({ column: 5, featureId: 'properties.text-wrap', line: 3 }));
+  });
+
+  test('keeps the block of an interpolated selector', async () => {
+    const code = `.#{$name} {
+  text-wrap: balance;
+}
+`;
+    const warnings = await lint(code, { ...issueOptions, filename: 'e.scss', syntax: scss });
+    expect(warnings).toContainEqual(expect.objectContaining({ featureId: 'properties.text-wrap', line: 2 }));
+  });
+
+  test('does not report & as native nesting in preprocessors', async () => {
+    const code = `.card {
+  &:hover {
+    text-wrap: balance;
+  }
+}
+`;
+    const warnings = await lint(code, { ...issueOptions, filename: 'e.scss', syntax: scss });
+
+    expect(warnings?.some((warning) => warning.featureId === 'selectors.nesting')).toBe(false);
+  });
+
+  test('does not report preprocessor at-rules as CSS features', async () => {
+    const code = '@mixin m() { color: red; }\n';
+    const warnings = await lint(code, { ...issueOptions, filename: 'e.scss', syntax: scss });
+
+    expect(warnings?.some((warning) => warning.featureId === 'at-rules.mixin')).toBe(false);
   });
 
   test('still walks a block whose prelude cannot be parsed', async () => {
@@ -310,6 +384,6 @@ describe('performance', () => {
     const elapsed = performance.now() - started;
 
     expect(diagnostics.length).toBeGreaterThan(1000);
-    expect(elapsed).toBeLessThan(5000);
+    expect(elapsed).toBeLessThan(1000);
   });
 });

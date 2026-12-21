@@ -25,6 +25,12 @@ export type LintContext = {
    */
   cssInJs?: boolean;
   filename?: string;
+  /**
+   * Treat the document as a CSS preprocessor source (SCSS, Less, Sass,
+   * SugarSS, ...). Control-flow at-rules are inlined, directive-only at-rules
+   * are skipped and `&` is not reported as native nesting.
+   */
+  preprocessor?: boolean;
 };
 
 /**
@@ -190,6 +196,7 @@ function diagnoseFeature(feature: Feature, targets: Target[], options: Options):
 }
 
 const CSS_IN_JS_FILE = /\.[cm]?[jt]sx?$/;
+const PREPROCESSOR_FILE = /\.(?:less|sass|scss|sss|styl|stylus)$/i;
 
 const targetsCache = new Map<string, Target[]>();
 
@@ -248,8 +255,15 @@ export function lint(
     }
   }
 
+  // A PostCSS root carries the file it was parsed from; use it when the
+  // caller did not pass a filename explicitly.
+  let filename = context.filename;
+  if (filename == null && isPostCssRootLike(ast)) {
+    filename = ast.source?.input?.file;
+  }
+
   const options = parseOptions(rawOptions);
-  const targets = resolveTargets(options, context.filename);
+  const targets = resolveTargets(options, filename);
   const mediaSupport = getCompatIdentifier('at-rules.media')?.__compat?.support;
   const hasCssTarget = targets.some((target) => {
     return mediaSupport == null ? target.target.mdn !== 'nodejs' : mediaSupport[target.target.mdn] != null;
@@ -266,14 +280,21 @@ export function lint(
   let cssInJs: boolean | undefined;
   if (context.cssInJs != null) {
     cssInJs = context.cssInJs;
-  } else if (context.filename != null && CSS_IN_JS_FILE.test(context.filename)) {
+  } else if (filename != null && CSS_IN_JS_FILE.test(filename)) {
     cssInJs = true;
+  }
+
+  let preprocessor: boolean | undefined;
+  if (context.preprocessor != null) {
+    preprocessor = context.preprocessor;
+  } else if (filename != null && PREPROCESSOR_FILE.test(filename)) {
+    preprocessor = true;
   }
 
   // The public types are structural; the internal views are written against
   // the node types of each supported AST.
   const root = isPostCssRootLike(ast)
-    ? createPostCssDocumentView(code, ast, { cssInJs }).wrapRoot(ast)
+    ? createPostCssDocumentView(code, ast, { cssInJs, preprocessor }).wrapRoot(ast)
     : createDocumentView(code).wrapRoot(ast as unknown as csstree.StyleSheet);
 
   const features = collectFeatures({

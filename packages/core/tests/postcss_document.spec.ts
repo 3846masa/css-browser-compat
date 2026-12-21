@@ -1,3 +1,5 @@
+import * as csstree from '@eslint/css-tree';
+import postcss from 'postcss';
 import { describe, expect, test } from 'vitest';
 
 import { lint } from '~/core';
@@ -136,7 +138,143 @@ describe('lint with a PostCSS AST', () => {
     expect(diagnostics[0]?.end).toBe(code.indexOf('textWrap') + 'textWrap'.length);
   });
 
+  test('computes offsets from line and column when PostCSS omits them', () => {
+    const code = 'a {\n  text-wrap: balance;\n}\n';
+    const root: PostCssRootLike = {
+      nodes: [
+        {
+          nodes: [
+            {
+              prop: 'text-wrap',
+              raws: { between: ': ' },
+              source: { end: { column: 21, line: 2 }, start: { column: 3, line: 2 } },
+              type: 'decl',
+              value: 'balance',
+            },
+          ],
+          selector: 'a',
+          source: { start: { column: 1, line: 1 } },
+          type: 'rule',
+        },
+      ],
+      source: { input: { css: code }, start: { column: 1, line: 1 } },
+      type: 'root',
+    };
+
+    const diagnostics = lint(code, root, options);
+    expect(diagnostics[0]).toMatchObject({
+      end: code.indexOf('text-wrap') + 'text-wrap'.length,
+      start: code.indexOf('text-wrap'),
+    });
+    expect(diagnostics.find((diagnostic) => diagnostic.featureId === 'properties.text-wrap.balance')?.start).toBe(
+      code.indexOf('balance'),
+    );
+  });
+
   test('rejects an unknown AST shape', () => {
     expect(() => lint('a {}', { type: 'weird' } as never, options)).toThrow(/positions/);
+  });
+
+  test('matches the CSSTree path for plain CSS', () => {
+    const corpus = [
+      '#id {\n  transform: rotate(45deg);\n}\n',
+      'a { color: red; --x: 1px; width: var(--x); }\n',
+      '@media (min-width: 600px) {\n  .x { text-wrap: balance; }\n}\n',
+      '@supports (display: grid) {\n  a { display: grid; }\n}\n',
+      '@keyframes spin {\n  from { transform: rotate(0deg); }\n  to { transform: rotate(360deg); }\n}\n',
+      'a {\n  color: red !important;\n  &:hover { opacity: 0.5; }\n}\n',
+      'a { background: url("x.png") no-repeat; }\n',
+    ];
+    const parityOptions = { browserslist: 'ie 8' };
+
+    for (const code of corpus) {
+      const ast = csstree.parse(code, { positions: true }) as never;
+      const postcssRoot = postcss.parse(code, { from: 'test.css' });
+
+      expect(lint(code, postcssRoot, parityOptions), code).toEqual(lint(code, ast, parityOptions));
+    }
+  });
+
+  test('inlines preprocessor control flow and skips directives', () => {
+    const code = [
+      '$color: red;',
+      '@mixin rounded($r) { border-radius: $r; }',
+      '@include rounded(4px);',
+      '.card {',
+      '  @if $x { text-wrap: balance; }',
+      '}',
+    ].join('\n');
+    const root = postcss.parse(code, { from: 'test.scss' });
+
+    const ids = lint(code, root, { browserslist: 'ie 8' }).map((diagnostic) => diagnostic.featureId);
+    expect(ids).toContain('properties.text-wrap');
+    // @mixin is inlined as a preprocessor block, not reported as a CSS at-rule.
+    expect(ids).not.toContain('at-rules.mixin');
+  });
+
+  test('still reports @mixin in plain CSS', () => {
+    const code = '@mixin {}\n';
+    const root = postcss.parse(code, { from: 'test.css' });
+
+    expect(lint(code, root, { browserslist: 'ie 8' }).map((diagnostic) => diagnostic.featureId)).toContain(
+      'at-rules.mixin',
+    );
+  });
+
+  test('suppresses & in every rule below a CSS-in-JS component', () => {
+    const code = 'const A = styled.div`\n  .x { &:hover { color: red; } }\n`;\n';
+    const root = postcss.parse('', { from: 'test.tsx' }) as PostCssRootLike;
+    const templateStart = code.indexOf('`') + 1;
+    const ruleStart = code.indexOf('.x');
+    const nestedStart = code.indexOf('&:hover');
+
+    root.nodes = [
+      {
+        nodes: [
+          {
+            nodes: [
+              {
+                nodes: [],
+                raws: {},
+                selector: '&:hover',
+                source: { start: positionAt(code, nestedStart) },
+                type: 'rule',
+              },
+            ],
+            raws: {},
+            selector: '.x',
+            source: { start: positionAt(code, ruleStart) },
+            type: 'rule',
+          },
+        ],
+        raws: { isRuleLike: true, styledSyntaxIsComponent: true },
+        source: { start: positionAt(code, templateStart) },
+        type: 'root',
+      },
+    ];
+
+    expect(
+      lint(code, root, { browserslist: 'ie 8' }, { filename: 'test.tsx' }).map((diagnostic) => diagnostic.featureId),
+    ).not.toContain('selectors.nesting');
+  });
+
+  test('keeps literal interpolations analysable', () => {
+    const code = "a { transform: ${'rotate(45deg)'}; }\n";
+    const root: PostCssRootLike = {
+      nodes: [
+        {
+          nodes: [declaration(code, 'transform', "${'rotate(45deg)'}")],
+          selector: 'a',
+          source: { start: positionAt(code, 0) },
+          type: 'rule',
+        },
+      ],
+      source: { input: { css: code }, start: positionAt(code, 0) },
+      type: 'root',
+    };
+
+    expect(lint(code, root, { browserslist: 'ie 8' }).map((diagnostic) => diagnostic.featureId)).toContain(
+      'types.transform-function.rotate',
+    );
   });
 });
