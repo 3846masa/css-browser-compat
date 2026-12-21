@@ -13,7 +13,7 @@ export function collectFeatures({ node }: Params): Feature[] {
 
     if (descriptorNameSet.has(delc.prop)) {
       features.push({
-        endIndex: delc.prop.length,
+        endIndex: delc.propEndIndex ?? delc.prop.length,
         id: `at-rules.counter-style.${delc.prop}`,
         index: 0,
         name: `"${delc.prop}" descriptor of the @counter-style`,
@@ -24,7 +24,7 @@ export function collectFeatures({ node }: Params): Feature[] {
 
       if (descriptorNameSet.has(name)) {
         features.push({
-          endIndex: delc.prop.length,
+          endIndex: delc.propEndIndex ?? delc.prop.length,
           id: `at-rules.counter-style.${name}`,
           index: 0,
           name: `"${name}" descriptor of the @counter-style`,

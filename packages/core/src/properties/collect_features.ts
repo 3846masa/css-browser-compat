@@ -183,7 +183,7 @@ function collectContextFeatures({
   const grid = isGridDisplay(display);
   const offset = node.valueStartIndex;
 
-  const push = (id: string, name: string, index = 0, endIndex = node.prop.length): void => {
+  const push = (id: string, name: string, index = 0, endIndex = node.propEndIndex ?? node.prop.length): void => {
     if (getCompatIdentifier(id) == null) {
       return;
     }
@@ -333,7 +333,7 @@ function collectValueSyntaxFeatures({
     id: string,
     name: string,
     index = first == null ? 0 : offset + first.sourceIndex,
-    endIndex = last == null ? node.prop.length : offset + last.sourceEndIndex,
+    endIndex = last == null ? (node.propEndIndex ?? node.prop.length) : offset + last.sourceEndIndex,
   ): void => {
     if (getCompatIdentifier(id) == null) {
       return;
@@ -567,7 +567,7 @@ export function collectFeatures({ context = {}, node, valueRoot }: Params): Feat
   if (propertyNameSet.has(node.prop)) {
     featureGroups.push([
       {
-        endIndex: node.prop.length,
+        endIndex: node.propEndIndex ?? node.prop.length,
         id: `properties.${node.prop}`,
         index: 0,
         name: `"${node.prop}" property`,
@@ -581,7 +581,7 @@ export function collectFeatures({ context = {}, node, valueRoot }: Params): Feat
     if (propertyNameSet.has(prop)) {
       featureGroups.push([
         {
-          endIndex: node.prop.length,
+          endIndex: node.propEndIndex ?? node.prop.length,
           id: `properties.${prop}`,
           index: 0,
           name: `"${prop}" property`,

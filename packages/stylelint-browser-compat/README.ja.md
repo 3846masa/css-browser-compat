@@ -18,7 +18,7 @@ CSS 機能の互換性を検出する、もう一つの stylelint ルールで�
 ## インストール
 
 ```bash
-$ npm install --dev stylelint stylelint-browser-compat @eslint/css-tree
+$ npm install --dev stylelint stylelint-browser-compat
 ```
 
 v1 から移行する場合は [MIGRATION.ja.md](./MIGRATION.ja.md) を参照してください。
@@ -46,6 +46,22 @@ export default {
 ```
 
 ルール名は `plugin/browser-compat` です。
+
+### CSS-in-JS とプリプロセッサ
+
+設定された [`customSyntax`](https://stylelint.io/user-guide/configure#customsyntax) の AST を検査するため、SCSS、Less、SugarSS、Vue/Svelte の `<style>` はそのまま動作します。styled-components/emotion のテンプレートリテラルには `postcss-styled-syntax` を使います。
+
+```js
+export default {
+  customSyntax: 'postcss-styled-syntax',
+  plugins: ['stylelint-browser-compat'],
+  rules: {
+    'plugin/browser-compat': [true, { browserslist: ['iOS >= 15'] }],
+  },
+};
+```
+
+object 記法（`styled.div({ ... })`、`css({ ... })`）も JavaScript のソースから読み取ります。設計は [docs/css-in-js.md](../../docs/css-in-js.md)、スキップされる内容は [LIMITATIONS.ja.md](./LIMITATIONS.ja.md) を参照してください。
 
 ## オプション
 

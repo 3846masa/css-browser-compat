@@ -14,9 +14,16 @@ import { messages } from '~/messages';
 import { parseOptions } from '~/options';
 import type { Options } from '~/options';
 import { parseBrowsersListVersion } from '~/parse_browserslist_version';
+import { createPostCssDocumentView, isPostCssRootLike } from '~/postcss_document';
+import type { PostCssRootLike } from '~/postcss_document';
 import type { Diagnostic, Feature, Target } from '~/types';
 
 export type LintContext = {
+  /**
+   * Treat the document as CSS-in-JS source. `&` is then expanded by the
+   * library and object-notation styles are also analysed.
+   */
+  cssInJs?: boolean;
   filename?: string;
 };
 
@@ -182,6 +189,8 @@ function diagnoseFeature(feature: Feature, targets: Target[], options: Options):
   ];
 }
 
+const CSS_IN_JS_FILE = /\.[cm]?[jt]sx?$/;
+
 const targetsCache = new Map<string, Target[]>();
 
 function resolveTargets(options: Options, filename: string | undefined): Target[] {
@@ -214,17 +223,29 @@ function resolveTargets(options: Options, filename: string | undefined): Target[
 }
 
 /**
- * Lint a CSSTree stylesheet without depending on any specific linter.
+ * Lint a stylesheet without depending on any specific linter.
  *
- * The AST must be parsed with positions enabled (`positions: true`), and
- * `code` must be the source text it was parsed from.
+ * The AST may be a CSSTree stylesheet (from `@eslint/css-tree` / `@eslint/css`)
+ * or a PostCSS root (from stylelint and its custom syntaxes). It must carry
+ * source positions, and `code` must be the source text it was parsed from.
  */
-export function lint(code: string, ast: StyleSheetLike, rawOptions?: unknown, context: LintContext = {}): Diagnostic[] {
-  if ((ast as { type?: string }).type !== 'StyleSheet' || ast.loc == null || ast.loc.end.offset > code.length) {
-    throw new CompatError(
-      'INVALID_AST',
-      'The stylesheet AST must be parsed from the given code with positions enabled (`positions: true`).',
-    );
+export function lint(
+  code: string,
+  ast: PostCssRootLike | StyleSheetLike,
+  rawOptions?: unknown,
+  context: LintContext = {},
+): Diagnostic[] {
+  const usePostCss = isPostCssRootLike(ast);
+  if (!usePostCss) {
+    // Widen the literal type: callers can pass any object at runtime, and the
+    // shape is validated here rather than trusted from the type.
+    const stylesheet: { loc?: { end: { offset: number } } | null | undefined; type: string } = ast;
+    if (stylesheet.type !== 'StyleSheet' || stylesheet.loc == null || stylesheet.loc.end.offset > code.length) {
+      throw new CompatError(
+        'INVALID_AST',
+        'The stylesheet AST must be parsed from the given code with positions enabled (`positions: true`).',
+      );
+    }
   }
 
   const options = parseOptions(rawOptions);
@@ -240,10 +261,20 @@ export function lint(code: string, ast: StyleSheetLike, rawOptions?: unknown, co
     );
   }
 
-  const documentView = createDocumentView(code);
-  // The public type is structural; the internal view is written against
-  // css-tree's types, which both supported parsers are compatible with.
-  const root = documentView.wrapRoot(ast as unknown as csstree.StyleSheet);
+  // Leave it unknown when neither the caller nor the filename says anything,
+  // so the document view can detect a CSS-in-JS AST from its own markers.
+  let cssInJs: boolean | undefined;
+  if (context.cssInJs != null) {
+    cssInJs = context.cssInJs;
+  } else if (context.filename != null && CSS_IN_JS_FILE.test(context.filename)) {
+    cssInJs = true;
+  }
+
+  // The public types are structural; the internal views are written against
+  // the node types of each supported AST.
+  const root = isPostCssRootLike(ast)
+    ? createPostCssDocumentView(code, ast, { cssInJs }).wrapRoot(ast)
+    : createDocumentView(code).wrapRoot(ast as unknown as csstree.StyleSheet);
 
   const features = collectFeatures({
     container: root,

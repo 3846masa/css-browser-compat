@@ -55,7 +55,7 @@ export function collectFeatures({ context, node }: Params): Feature[] {
 
   return [
     {
-      endIndex: node.prop.length,
+      endIndex: node.propEndIndex ?? node.prop.length,
       id,
       index: 0,
       name: `resize on block-level elements`,

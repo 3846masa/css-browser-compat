@@ -18,7 +18,7 @@ This plugin checks whether the CSS you write is supported by the browsers you ta
 ## Install
 
 ```bash
-$ npm install --dev stylelint stylelint-browser-compat @eslint/css-tree
+$ npm install --dev stylelint stylelint-browser-compat
 ```
 
 Upgrading from v1? See [MIGRATION.md](./MIGRATION.md).
@@ -46,6 +46,22 @@ export default {
 ```
 
 The rule name is `plugin/browser-compat`.
+
+### CSS-in-JS and preprocessors
+
+The rule checks the AST of the configured [`customSyntax`](https://stylelint.io/user-guide/configure#customsyntax), so SCSS, Less, SugarSS and Vue/Svelte `<style>` blocks work as-is. For styled-components/emotion template literals use `postcss-styled-syntax`:
+
+```js
+export default {
+  customSyntax: 'postcss-styled-syntax',
+  plugins: ['stylelint-browser-compat'],
+  rules: {
+    'plugin/browser-compat': [true, { browserslist: ['iOS >= 15'] }],
+  },
+};
+```
+
+Object notation (`styled.div({ ... })`, `css({ ... })`) is read from the JavaScript source too. See [docs/css-in-js.md](../../docs/css-in-js.md) for the design and [LIMITATIONS.md](./LIMITATIONS.md) for what is skipped.
 
 ## Options
 

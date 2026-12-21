@@ -19,7 +19,7 @@ export function collectFeatures({ node, parent }: Params): Feature[] {
 
     if (node.prop.startsWith('transition')) {
       features.push({
-        endIndex: node.prop.length,
+        endIndex: node.propEndIndex ?? node.prop.length,
         id: `selectors.after.animation_and_transition_support`,
         index: 0,
         name: `CSS transition for "::after" pseudo-element`,
@@ -29,7 +29,7 @@ export function collectFeatures({ node, parent }: Params): Feature[] {
 
     if (node.prop.startsWith('animation')) {
       features.push({
-        endIndex: node.prop.length,
+        endIndex: node.propEndIndex ?? node.prop.length,
         id: `selectors.after.animation_and_transition_support`,
         index: 0,
         name: `CSS animation for "::after" pseudo-element`,

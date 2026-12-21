@@ -125,8 +125,10 @@ export function collectFeatures({ collectChildren, context, ignoreFeatures, node
         : ignoreFeatures;
     featureGroups.push(collectChildren({ container: node, context, ignoreFeatures: childIgnoreFeatures }));
   } else if (!HANDLED_AT_RULES.has(name)) {
-    const containsRules = node.nodes?.some((child) => child.type === 'rule' || child.type === 'atrule') ?? false;
-    if (containsRules) {
+    // Unknown at-rules are mostly preprocessor constructs (`@if`, `@each`,
+    // `@mixin`, ...). Walk them when they contain style content so
+    // declarations inside a conditional block are not lost.
+    if ((node.nodes?.length ?? 0) > 0) {
       featureGroups.push(collectChildren({ container: node, context, ignoreFeatures }));
     }
   }

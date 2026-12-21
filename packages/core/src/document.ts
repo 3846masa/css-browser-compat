@@ -18,6 +18,12 @@ export type Declaration = BaseNode<CssDeclaration> & {
       }
     | undefined;
   prop: string;
+  /**
+   * Length of the property name in the source. It differs from `prop.length`
+   * when the source spelling is not the normalised CSS name (e.g. the
+   * `textWrap` object key of a CSS-in-JS style object).
+   */
+  propEndIndex?: number;
   type: 'decl';
   value: string;
   valueNode: csstree.Raw | csstree.Value;
@@ -25,6 +31,12 @@ export type Declaration = BaseNode<CssDeclaration> & {
 };
 
 export type Rule = BaseNode<CssRule> & {
+  /**
+   * True for a rule written directly inside a CSS-in-JS component, where
+   * libraries such as styled-components expand `&` at build time. Native CSS
+   * nesting is not reported for those rules.
+   */
+  cssInJs?: boolean;
   each: (callback: (node: DocumentNode, index: number) => unknown) => void;
   nodes: DocumentNode[];
   prelude: csstree.Raw | csstree.SelectorList;
@@ -69,7 +81,7 @@ function requireLoc(node: csstree.CssNode): NonNullable<csstree.CssNode['loc']> 
   return node.loc;
 }
 
-class SourceView {
+export class SourceView {
   constructor(protected readonly source: string) {}
 
   protected slice(node: csstree.CssNode): string {

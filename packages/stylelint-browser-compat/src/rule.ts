@@ -1,6 +1,4 @@
-import { CompatError, lint, messages, validateOptions } from '@3846masa/css-browser-compat';
-import type { StyleSheetLike } from '@3846masa/css-browser-compat';
-import * as csstree from '@eslint/css-tree';
+import { CompatError, createLocator, lint, messages, validateOptions } from '@3846masa/css-browser-compat';
 import stylelint from 'stylelint';
 import type { Rule, RuleMeta } from 'stylelint';
 
@@ -31,28 +29,33 @@ const rule: Rule<boolean> = (enabled, passedOptions) => {
     }
 
     // stylelint computes positions from the original input text, so analyse
-    // that same text. Fall back to the current root when it is unavailable.
-    const code = postcssRoot.source?.input.css ?? postcssRoot.toString();
-    const filename = postcssRoot.source?.input.file;
+    // that same text. Custom syntaxes may slice `input.css` per embedded style
+    // block; the enclosing document (or `input.document`) then holds the
+    // complete file. Fall back to the current root when none is available.
+    const input =
+      postcssRoot.parent?.type === 'document' ? postcssRoot.parent.source?.input : postcssRoot.source?.input;
+    const code = input?.document ?? input?.css ?? postcssRoot.toString();
+    const filename = input?.file;
 
     try {
-      // CSS dialects (e.g. SCSS through a stylelint custom syntax) may contain
-      // constructs CSSTree does not know. Recover instead of failing the lint.
-      const ast = csstree.parse(code, {
-        onParseError: () => {},
-        positions: true,
-      }) as StyleSheetLike;
+      // Custom syntaxes (postcss-styled-syntax, postcss-html, ...) can embed
+      // CSS in a JS/TS file. Core detects that from the filename and the AST.
+      const diagnostics = lint(code, postcssRoot, parseOptionsResult.data, filename == null ? {} : { filename });
 
-      const diagnostics = lint(code, ast, parseOptionsResult.data, filename == null ? {} : { filename });
-
+      // Report explicit positions: custom syntaxes can put diagnostics
+      // outside the root stylelint handed us (e.g. object-notation styles in
+      // the JavaScript around a template literal).
+      const locator = createLocator(code);
       for (const diagnostic of diagnostics) {
+        const start = locator.toPosition(diagnostic.start);
+        const end = locator.toPosition(diagnostic.end);
         stylelint.utils.report({
-          endIndex: diagnostic.end,
-          index: diagnostic.start,
+          end: { column: end.column + 1, line: end.line },
           message: diagnostic.message,
           node: postcssRoot,
           result: postcssResult,
           ruleName,
+          start: { column: start.column + 1, line: start.line },
         });
       }
     } catch (error) {

@@ -16,7 +16,7 @@ export function collectFeatures({ node }: Params): Feature[] {
     if (descriptorNameSet.has(delc.prop)) {
       featureGroups.push([
         {
-          endIndex: delc.prop.length,
+          endIndex: delc.propEndIndex ?? delc.prop.length,
           id: `at-rules.property.${delc.prop}`,
           index: 0,
           name: `"${delc.prop}" descriptor of the @property`,
@@ -29,7 +29,7 @@ export function collectFeatures({ node }: Params): Feature[] {
       if (descriptorNameSet.has(name)) {
         featureGroups.push([
           {
-            endIndex: delc.prop.length,
+            endIndex: delc.propEndIndex ?? delc.prop.length,
             id: `at-rules.property.${name}`,
             index: 0,
             name: `"${name}" descriptor of the @property`,
