@@ -55,9 +55,9 @@ branch.
 | Concern                          | core                                 | stylelint adapter                        | ESLint adapter                 |
 | -------------------------------- | ------------------------------------ | ---------------------------------------- | ------------------------------ |
 | AST acquisition                  | -                                    | PostCSS root/document from custom syntax | CSSTree AST from `@eslint/css` |
-| Interpolation / variable masking | -                                    | `css_in_js.ts`       | -                              |
+| Interpolation / variable masking | -                                    | `css_in_js.ts`                           | -                              |
 | Preprocessor at-rule handling    | -                                    | `postcss_adapter.ts`                     | -                              |
-| Object-notation expansion        | -                                    | `css_in_js.ts`           | -                              |
+| Object-notation expansion        | -                                    | `css_in_js.ts`                           | -                              |
 | Serialization and position map   | -                                    | `postcss_adapter.ts`                     | -                              |
 | Feature extraction               | `collect_features.ts` and collectors | -                                        | -                              |
 | Option validation                | `options.ts`                         | -                                        | -                              |
@@ -130,8 +130,8 @@ templates and comments masked) for `styled.*`, `styled(...)`, `styled.attrs(...)
 `text-wrap`), nested objects become rules or at-rules, arrays become fallback
 declarations and literal values become declarations.
 
-The adapter turns those entries into CSS (`*{ ... }` around the top level) and
-records an origin for every generated character:
+`emitCssObjectEntries` turns those objects into CSS (`*{ ... }` around each
+object) and records an origin for every generated character:
 
 - property characters map onto the original key (capped at its end),
 - value characters map onto the original value text,
@@ -208,6 +208,28 @@ export default {
   developer machine the adapter path (serialize + parse + lint) takes about
   11 ms, against about 7 ms for the plain CSSTree path (roughly 1.5x). The
   absolute cost is far below the bound.
+
+## Adapter design alternatives
+
+Several ways to feed the stylelint adapter into the shared CSSTree extraction
+were considered. Line counts are for `packages/stylelint-browser-compat/src`
+(a) and (b) were rejected before implementation, (c) and (d) were prototyped,
+and the last row is the adopted design.
+
+| Approach                                         | Source lines                        | Files     | Public API      | Testability                                      | Performance                  | Maintainability                      | Limitations                                                                       |
+| ------------------------------------------------ | ----------------------------------- | --------- | --------------- | ------------------------------------------------ | ---------------------------- | ------------------------------------ | --------------------------------------------------------------------------------- |
+| a. Emit features directly from a PostCSS visitor | would duplicate the collectors      | -         | unchanged       | low: every feature needs a second implementation | fast                         | low: two detection paths             | adapters drift apart                                                              |
+| b. Work on source text and ranges only           | -                                   | -         | unchanged       | medium                                           | fast                         | medium                               | parent context (media depth, display, writing mode) is lost                       |
+| c. Lean on PostCSS `walk*` helpers               | -                                   | -         | unchanged       | high                                             | same                         | good                                 | helpers cannot express nesting context or positions; a serializer is still needed |
+| d. Serialize + CSSTree re-parse + origin map     | 1050                                | 4         | unchanged       | high: one AST, one extraction                    | about 11.3 ms per 1000 rules | good: one core path                  | CSSTree recovery limits, origin map                                               |
+| e. Move the adapter into core                    | core would grow by about 1000 lines | 1 package | larger core API | high                                             | same                         | poor: breaks the single-context core | core depends on PostCSS                                                           |
+| f. Table-driven handlers                         | similar to d                        | 4         | unchanged       | high                                             | same                         | marginal                             | the switch is already a table; no real reduction                                  |
+
+The adopted design is (d) with the object expansion folded into a single
+emitter: the adapter is a linear serializer plus an origin map, and the shared
+extraction only sees a CSSTree stylesheet. (c) is used inside it (PostCSS
+provides the nodes and their positions), while (a), (b) and (e) would either
+duplicate detection or bring syntax context back into the common layer.
 
 ## Limitations
 
