@@ -55,9 +55,9 @@ branch.
 | Concern                          | core                                 | stylelint adapter                        | ESLint adapter                 |
 | -------------------------------- | ------------------------------------ | ---------------------------------------- | ------------------------------ |
 | AST acquisition                  | -                                    | PostCSS root/document from custom syntax | CSSTree AST from `@eslint/css` |
-| Interpolation / variable masking | -                                    | `css_in_js/mask_interpolations.ts`       | -                              |
+| Interpolation / variable masking | -                                    | `css_in_js.ts`       | -                              |
 | Preprocessor at-rule handling    | -                                    | `postcss_adapter.ts`                     | -                              |
-| Object-notation expansion        | -                                    | `css_in_js/object_notation.ts`           | -                              |
+| Object-notation expansion        | -                                    | `css_in_js.ts`           | -                              |
 | Serialization and position map   | -                                    | `postcss_adapter.ts`                     | -                              |
 | Feature extraction               | `collect_features.ts` and collectors | -                                        | -                              |
 | Option validation                | `options.ts`                         | -                                        | -                              |
@@ -124,7 +124,7 @@ at-rules, so plain `.css` files keep reporting them.
 
 ### 3. Object-notation expansion
 
-`css_in_js/object_notation.ts` scans the JavaScript source (strings,
+`css_in_js.ts` scans the JavaScript source (strings,
 templates and comments masked) for `styled.*`, `styled(...)`, `styled.attrs(...)`,
 `css(...)` and `css={{...}}` calls. Keys are normalized (`textWrap` →
 `text-wrap`), nested objects become rules or at-rules, arrays become fallback
@@ -220,8 +220,6 @@ export default {
 - Preprocessor variables, mixins and functions are not evaluated.
 - `@include { ... }` content blocks are skipped with the whole directive.
 - `cssInJsSyntax` requires `postcss-styled-syntax` to be installed.
-- The debug log (`DEBUG=css-browser-compat`) is an environment variable, not a
-  rule option.
 
 ## Testing
 

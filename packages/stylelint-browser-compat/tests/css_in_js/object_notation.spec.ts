@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 
-import { extractCssObjectEntries } from '../../src/css_in_js/object_notation';
-import type { CssObjectEntry } from '../../src/css_in_js/object_notation';
+import { extractCssObjectEntries } from '../../src/css_in_js';
+import type { CssObjectEntry } from '../../src/css_in_js';
 
 function declarations(entries: CssObjectEntry[]): Array<{ prop: string; value: string }> {
   const result: Array<{ prop: string; value: string }> = [];

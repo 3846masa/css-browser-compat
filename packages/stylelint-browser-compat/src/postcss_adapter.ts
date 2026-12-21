@@ -2,10 +2,8 @@ import { CompatError } from '@3846masa/css-browser-compat';
 import type { StyleSheetLike } from '@3846masa/css-browser-compat';
 import * as csstree from '@eslint/css-tree';
 
-import { maskInterpolations, maskPreprocessorSyntax } from './css_in_js/mask_interpolations';
-import { extractCssObjectEntries } from './css_in_js/object_notation';
-import type { CssObjectEntry } from './css_in_js/object_notation';
-import { debug } from './debug';
+import { extractCssObjectEntries, maskInterpolations, maskPreprocessorSyntax } from './css_in_js';
+import type { CssObjectEntry } from './css_in_js';
 
 export type PostCssPosition = {
   column: number;
@@ -102,7 +100,7 @@ function lineStartsOf(source: string): number[] {
   return lineStarts;
 }
 
-function hasStyledSyntax(root: PostCssNodeLike): boolean {
+function hasStyledSyntax(root: PostCssRootLike): boolean {
   const stack: PostCssNodeLike[] = [root];
   while (stack.length > 0) {
     const node = stack.pop() as PostCssNodeLike;
@@ -265,7 +263,6 @@ class CssSerializer {
       rawProp.includes('${') ||
       rawProp.includes('#{')
     ) {
-      debug('skipping non-static declaration %j at offset %d', rawProp, start);
       return;
     }
 
@@ -298,12 +295,10 @@ class CssSerializer {
       const raws = node.raws ?? {};
       if (typeof raws['afterName'] === 'string' && raws['afterName'].includes(':')) {
         // Less variable (`@color: red`).
-        debug('skipping preprocessor variable @%s', name);
         return;
       }
       if (raws['identifier'] === '.' || raws['identifier'] === '#') {
         // Less mixin call (`.mixin(4px)`).
-        debug('skipping preprocessor mixin call @%s', name);
         return;
       }
       if (TRANSPARENT_AT_RULES.has(name)) {
@@ -323,7 +318,6 @@ class CssSerializer {
         return;
       }
       if (SKIPPED_AT_RULES.has(name)) {
-        debug('skipping preprocessor directive @%s', name);
         return;
       }
     }
