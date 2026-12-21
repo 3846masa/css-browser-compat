@@ -1,9 +1,11 @@
+/* eslint-disable @typescript-eslint/no-misused-spread -- synthetic fixtures */
 import * as csstree from '@eslint/css-tree';
 import postcss from 'postcss';
+import type { ChildNode } from 'postcss';
 import { describe, expect, test } from 'vitest';
 import { lint } from '~/core';
 
-import type { AdaptPostCssOptions, PostCssNodeLike, PostCssRootLike } from '../src/postcss_adapter';
+import type { AdaptPostCssOptions, PostCssRootLike } from '../src/postcss_adapter';
 import { adaptPostCssRoot, mapEnd, mapStart } from '../src/postcss_adapter';
 
 function positionAt(code: string, offset: number): { column: number; line: number; offset: number } {
@@ -13,17 +15,20 @@ function positionAt(code: string, offset: number): { column: number; line: numbe
 
 const options = { allow: { partialImplementation: true }, browserslist: 'iOS >= 15' };
 
-function declaration(code: string, prop: string, value: string): PostCssNodeLike {
+const rootFixture = (value: unknown): PostCssRootLike => value as PostCssRootLike;
+const declarationFixture = (value: unknown): ChildNode => value as ChildNode;
+
+function declaration(code: string, prop: string, value: string): ChildNode {
   const start = code.indexOf(prop);
   const valueStart = code.indexOf(value, start + prop.length);
-  return {
+  return declarationFixture({
     important: false,
     prop,
     raws: { between: code.slice(start + prop.length, valueStart) },
     source: { end: positionAt(code, valueStart + value.length), start: positionAt(code, start) },
     type: 'decl',
     value,
-  };
+  });
 }
 
 function lintPostCss(
@@ -44,7 +49,7 @@ function lintPostCss(
 describe('PostCSS adapter', () => {
   test('reads rules and declarations from a PostCSS root', () => {
     const code = '.a {\n  text-wrap: balance;\n}\n';
-    const root: PostCssRootLike = {
+    const root = rootFixture({
       nodes: [
         {
           nodes: [declaration(code, 'text-wrap', 'balance')],
@@ -55,7 +60,7 @@ describe('PostCSS adapter', () => {
       ],
       source: { input: { css: code }, start: positionAt(code, 0) },
       type: 'root',
-    };
+    });
 
     const diagnostics = lintPostCss(code, root);
     expect(diagnostics.map((diagnostic) => diagnostic.featureId)).toEqual([
@@ -70,7 +75,7 @@ describe('PostCSS adapter', () => {
 
   test('wraps declaration-only roots', () => {
     const code = 'styled.div`\n  text-wrap: balance;\n`;\n';
-    const root: PostCssRootLike = {
+    const root = rootFixture({
       nodes: [
         {
           nodes: [declaration(code, 'text-wrap', 'balance')],
@@ -80,14 +85,14 @@ describe('PostCSS adapter', () => {
       ],
       source: { input: { css: code }, start: positionAt(code, 0) },
       type: 'root',
-    };
+    });
 
     expect(lintPostCss(code, root).map((diagnostic) => diagnostic.featureId)).toContain('properties.text-wrap');
   });
 
   test('masks interpolations while keeping positions', () => {
     const code = 'a { text-wrap: ${x} balance; }';
-    const root: PostCssRootLike = {
+    const root = rootFixture({
       nodes: [
         {
           nodes: [declaration(code, 'text-wrap', '${x} balance')],
@@ -98,7 +103,7 @@ describe('PostCSS adapter', () => {
       ],
       source: { input: { css: code }, start: positionAt(code, 0) },
       type: 'root',
-    };
+    });
 
     const balance = lintPostCss(code, root).find(
       (diagnostic) => diagnostic.featureId === 'properties.text-wrap.balance',
@@ -111,7 +116,7 @@ describe('PostCSS adapter', () => {
 
   test('does not report & in a CSS-in-JS component root', () => {
     const code = '&:hover { color: red; }';
-    const root: PostCssRootLike = {
+    const root = rootFixture({
       nodes: [
         {
           nodes: [],
@@ -124,26 +129,26 @@ describe('PostCSS adapter', () => {
       raws: { isRuleLike: true, styledSyntaxIsComponent: true },
       source: { input: { css: code }, start: positionAt(code, 0) },
       type: 'root',
-    };
+    });
 
     // Styled syntax markers are enough to detect CSS-in-JS.
     expect(lintPostCss(code, root).map((diagnostic) => diagnostic.featureId)).not.toContain('selectors.nesting');
 
-    const plainRoot: PostCssRootLike = {
+    const plainRoot = rootFixture({
       ...root,
-      nodes: [{ ...(root.nodes?.[0] as PostCssNodeLike), raws: {} }],
+      nodes: [{ ...root.nodes[0], raws: {} }],
       raws: {},
-    };
+    });
     expect(lintPostCss(code, plainRoot).map((diagnostic) => diagnostic.featureId)).toContain('selectors.nesting');
   });
 
   test('reads object notation from a PostCSS document', () => {
     const code = 'const A = styled.div({ textWrap: "balance" });\n';
-    const root: PostCssRootLike = {
+    const root = rootFixture({
       nodes: [],
       source: { input: { css: code }, start: positionAt(code, 0) },
       type: 'document',
-    };
+    });
 
     // A document is scanned for object notation even without `cssInJs`.
     const diagnostics = lintPostCss(code, root);
@@ -156,7 +161,7 @@ describe('PostCSS adapter', () => {
 
   test('computes offsets from line and column when PostCSS omits them', () => {
     const code = 'a {\n  text-wrap: balance;\n}\n';
-    const root: PostCssRootLike = {
+    const root = rootFixture({
       nodes: [
         {
           nodes: [
@@ -175,7 +180,7 @@ describe('PostCSS adapter', () => {
       ],
       source: { input: { css: code }, start: { column: 1, line: 1 } },
       type: 'root',
-    };
+    });
 
     const diagnostics = lintPostCss(code, root);
     expect(diagnostics[0]).toMatchObject({
@@ -240,7 +245,7 @@ describe('PostCSS adapter', () => {
 
   test('keeps literal interpolations analysable', () => {
     const code = "a { transform: ${'rotate(45deg)'}; }\n";
-    const root: PostCssRootLike = {
+    const root = rootFixture({
       nodes: [
         {
           nodes: [declaration(code, 'transform', "${'rotate(45deg)'}")],
@@ -251,7 +256,7 @@ describe('PostCSS adapter', () => {
       ],
       source: { input: { css: code }, start: positionAt(code, 0) },
       type: 'root',
-    };
+    });
 
     expect(lintPostCss(code, root, { browserslist: 'ie 8' }).map((diagnostic) => diagnostic.featureId)).toContain(
       'types.transform-function.rotate',

@@ -1,25 +1,21 @@
 import { describe, expect, test } from 'vitest';
 
-import { extractCssObjectEntries } from '../../src/css_in_js';
-import type { CssObjectEntry } from '../../src/css_in_js';
+import { emitCssObjectEntries } from '../../src/css_in_js';
 
-function declarations(entries: CssObjectEntry[]): Array<{ prop: string; value: string }> {
-  const result: Array<{ prop: string; value: string }> = [];
-  const visit = (list: CssObjectEntry[]): void => {
-    for (const entry of list) {
-      if (entry.type === 'decl') {
-        result.push({ prop: entry.prop, value: entry.value });
-      } else {
-        visit(entry.children);
-      }
+function generate(code: string, ranges: Array<{ end: number; start: number }> = [{ end: code.length, start: 0 }]) {
+  const parts: string[] = [];
+  const origins: number[] = [];
+  emitCssObjectEntries(code, ranges, (text, origin) => {
+    for (let index = 0; index < text.length; index += 1) {
+      parts.push(text[index] as string);
+      origins.push(origin(index));
     }
-  };
-  visit(entries);
-  return result;
+  });
+  return { code: parts.join(''), origins };
 }
 
-describe('extractCssObjectEntries', () => {
-  test('extracts styled-components object notation', () => {
+describe('CSS object notation', () => {
+  test('generates CSS from styled-components object notation', () => {
     const code = `const A = styled.div({
   textWrap: 'balance',
   '&:hover': { color: 'red' },
@@ -29,82 +25,66 @@ describe('extractCssObjectEntries', () => {
   '--x': '1px',
 });
 `;
-    const entries = extractCssObjectEntries(code);
-
-    expect(entries.map((entry) => entry.type)).toEqual(['decl', 'rule', 'rule', 'atrule', 'decl', 'decl']);
-    expect(declarations(entries)).toEqual([
-      { prop: 'text-wrap', value: 'balance' },
-      { prop: 'color', value: 'red' },
-      { prop: 'color', value: 'red' },
-      { prop: 'display', value: 'grid' },
-      { prop: 'z-index', value: '1' },
-      { prop: '--x', value: '1px' },
-    ]);
-
-    const media = entries[3];
-    expect(media).toMatchObject({ name: 'media', params: '(min-width: 1px)', type: 'atrule' });
+    expect(generate(code).code).toBe(
+      '*{text-wrap: balance;&:hover{color: red;}:has(> p){color: red;}@media (min-width: 1px){display: grid;}z-index: 1;--x: 1px;}',
+    );
   });
 
-  test('reports source positions of keys and values', () => {
+  test('maps generated characters back to the key and value', () => {
     const code = `styled.div({ textWrap: 'balance' });`;
-    const [entry] = extractCssObjectEntries(code);
+    const { code: generated, origins } = generate(code);
+    const keyStart = code.indexOf('textWrap');
+    const valueStart = code.indexOf('balance');
 
-    expect(entry).toMatchObject({
-      keyStart: code.indexOf('textWrap'),
-      prop: 'text-wrap',
-      type: 'decl',
-      value: 'balance',
-      valueStart: code.indexOf('balance'),
-    });
-    if (entry?.type !== 'decl') throw new Error('expected a declaration');
-    expect(entry.keyEnd - entry.keyStart).toBe('textWrap'.length);
-    expect(entry.valueEnd - entry.valueStart).toBe('balance'.length);
+    const propStart = generated.indexOf('text-wrap');
+    expect(origins[propStart]).toBe(keyStart);
+    expect((origins[propStart + 'text-wrap'.length - 1] ?? 0) + 1).toBe(keyStart + 'textWrap'.length);
+
+    const value = generated.indexOf('balance');
+    expect(origins[value]).toBe(valueStart);
+    expect((origins[value + 'balance'.length - 1] ?? 0) + 1).toBe(valueStart + 'balance'.length);
   });
 
-  test('extracts css() calls and the JSX css prop', () => {
-    expect(declarations(extractCssObjectEntries(`const a = css({ textWrap: 'balance' });`))).toEqual([
-      { prop: 'text-wrap', value: 'balance' },
-    ]);
-    expect(declarations(extractCssObjectEntries(`const a = <div css={{ textWrap: 'balance' }} />;`))).toEqual([
-      { prop: 'text-wrap', value: 'balance' },
-    ]);
+  test('supports css() calls and the JSX css prop', () => {
+    expect(generate(`const a = css({ textWrap: 'balance' });`).code).toBe('*{text-wrap: balance;}');
+    expect(generate(`const a = <div css={{ textWrap: 'balance' }} />;`).code).toBe('*{text-wrap: balance;}');
   });
 
-  test('extracts styled() chains and skips attrs objects', () => {
-    const entries = extractCssObjectEntries(`styled(Button).attrs({ role: 'button' })({ display: 'grid' });`);
-    expect(declarations(entries)).toEqual([{ prop: 'display', value: 'grid' }]);
+  test('supports styled() chains and skips attrs objects', () => {
+    expect(generate(`styled(Button).attrs({ role: 'button' })({ display: 'grid' });`).code).toBe('*{display: grid;}');
   });
 
-  test('handles TypeScript generics', () => {
-    const entries = extractCssObjectEntries(`styled.div<{ $open: boolean }>({ display: 'grid' });`);
-    expect(declarations(entries)).toEqual([{ prop: 'display', value: 'grid' }]);
+  test('supports TypeScript generics', () => {
+    expect(generate(`styled.div<{ $open: boolean }>({ display: 'grid' });`).code).toBe('*{display: grid;}');
   });
 
   test('expands array fallbacks', () => {
-    expect(declarations(extractCssObjectEntries(`css({ color: ['red', 'blue'] });`))).toEqual([
-      { prop: 'color', value: 'red' },
-      { prop: 'color', value: 'blue' },
-    ]);
+    expect(generate(`css({ color: ['red', 'blue'] });`).code).toBe('*{color: red;color: blue;}');
   });
 
-  test('masks interpolations in values without moving offsets', () => {
+  test('masks interpolations in template values without moving offsets', () => {
     const code = 'css({ background: `linear-gradient(red, ${x})` });';
-    const [entry] = extractCssObjectEntries(code);
+    const { code: generated, origins } = generate(code);
+    const value = generated.indexOf('linear-gradient');
 
-    expect(entry).toMatchObject({ prop: 'background', type: 'decl' });
-    if (entry?.type !== 'decl') throw new Error('expected a declaration');
-    expect(entry.value).toBe('linear-gradient(red,     )');
-    expect(entry.valueStart).toBe(code.indexOf('linear-gradient'));
+    expect(generated).toBe('*{background: linear-gradient(red,     );}');
+    expect(origins[value]).toBe(code.indexOf('linear-gradient'));
   });
 
   test('ignores template literals, strings, comments and non-literal values', () => {
-    expect(extractCssObjectEntries('styled.div`color: red;`')).toEqual([]);
-    expect(extractCssObjectEntries(`const text = "css({ color: 'red' })";`)).toEqual([]);
-    expect(extractCssObjectEntries(`// css({ color: 'red' })\nconst a = 1;`)).toEqual([]);
-    expect(extractCssObjectEntries(`css({ color: theme.color, [key]: 'red', ...rest });`)).toEqual([]);
+    expect(generate('styled.div`color: red;`').code).toBe('');
+    expect(generate(`const text = "css({ color: 'red' })";`).code).toBe('');
+    expect(generate(`// css({ color: 'red' })\nconst a = 1;`).code).toBe('');
+    expect(generate(`css({ color: theme.color, [key]: 'red', ...rest });`).code).toBe('');
   });
 
   test('does not extract nested css() calls as top-level styles', () => {
-    expect(extractCssObjectEntries(`styled.div({ color: css({ display: 'grid' }) });`)).toEqual([]);
+    expect(generate(`styled.div({ color: css({ display: 'grid' }) });`).code).toBe('');
+  });
+
+  test('only generates objects that start inside the requested ranges', () => {
+    const code = `const A = css({ color: 'red' });\nconst B = css({ display: 'grid' });\n`;
+    const second = code.indexOf('const B');
+    expect(generate(code, [{ end: code.length, start: second }]).code).toBe('*{display: grid;}');
   });
 });

@@ -1,47 +1,13 @@
 import { CompatError } from '@3846masa/css-browser-compat';
 import type { StyleSheetLike } from '@3846masa/css-browser-compat';
 import * as csstree from '@eslint/css-tree';
+import type { AtRule, ChildNode, Declaration, Document, Position, Root, Rule } from 'postcss';
 
-import { extractCssObjectEntries, maskInterpolations, maskPreprocessorSyntax } from './css_in_js';
-import type { CssObjectEntry } from './css_in_js';
+import { emitCssObjectEntries, maskPreprocessorSyntax } from './css_in_js';
 
-export type PostCssPosition = {
-  column: number;
-  line: number;
-  offset?: number | undefined;
-};
+export type AnyPostCssNode = ChildNode | Document | Root;
 
-export type PostCssSource = {
-  end?: PostCssPosition | undefined;
-  input?:
-    | {
-        css?: string | undefined;
-        /** The complete file, when `css` is only an embedded style block. */
-        document?: string | undefined;
-        file?: string | undefined;
-      }
-    | undefined;
-  start?: PostCssPosition | undefined;
-};
-
-/**
- * The minimal shape the adapter reads from a PostCSS node. The stylelint rule
- * passes its root without this package depending on PostCSS's full type.
- */
-export type PostCssNodeLike = {
-  important?: boolean | undefined;
-  name?: string | undefined;
-  nodes?: PostCssNodeLike[] | undefined;
-  params?: string | undefined;
-  prop?: string | undefined;
-  raws?: Record<string, unknown> | undefined;
-  selector?: string | undefined;
-  source?: PostCssSource | undefined;
-  type: string;
-  value?: string | undefined;
-};
-
-export type PostCssRootLike = PostCssNodeLike & { type: 'document' | 'root' };
+export type PostCssRootLike = Document | Root;
 
 export type AdaptPostCssOptions = {
   /** Treat the document as CSS-in-JS (object notation, `&` expansion). */
@@ -101,10 +67,10 @@ function lineStartsOf(source: string): number[] {
 }
 
 function hasStyledSyntax(root: PostCssRootLike): boolean {
-  const stack: PostCssNodeLike[] = [root];
+  const stack: AnyPostCssNode[] = [root];
   while (stack.length > 0) {
-    const node = stack.pop() as PostCssNodeLike;
-    const raws = node.raws ?? {};
+    const node = stack.pop() as AnyPostCssNode;
+    const raws = (node.raws ?? {}) as Record<string, unknown>;
     if (
       raws['isRuleLike'] === true ||
       raws['styledSyntaxRangeStart'] != null ||
@@ -112,15 +78,17 @@ function hasStyledSyntax(root: PostCssRootLike): boolean {
     ) {
       return true;
     }
-    for (const child of node.nodes ?? []) {
-      stack.push(child);
+    if ('nodes' in node) {
+      for (const child of node.nodes ?? []) {
+        stack.push(child);
+      }
     }
   }
   return false;
 }
 
-function isStyledComponentRoot(node: PostCssNodeLike): boolean {
-  const raws = node.raws ?? {};
+function isStyledComponentRoot(node: AnyPostCssNode): boolean {
+  const raws = (node.raws ?? {}) as Record<string, unknown>;
   return raws['styledSyntaxIsComponent'] === true || raws['isRuleLike'] === true;
 }
 
@@ -159,7 +127,7 @@ class CssSerializer {
     }
   }
 
-  private offsetOf(position: PostCssPosition | undefined): number {
+  private offsetOf(position: Position | undefined): number {
     if (position == null) {
       return 0;
     }
@@ -170,11 +138,11 @@ class CssSerializer {
     return lineStart + Math.max(0, position.column - 1);
   }
 
-  private startOf(node: PostCssNodeLike): number {
+  private startOf(node: AnyPostCssNode): number {
     return this.offsetOf(node.source?.start);
   }
 
-  private endOf(node: PostCssNodeLike): number {
+  private endOf(node: AnyPostCssNode): number {
     const start = this.startOf(node);
     const end = this.offsetOf(node.source?.end);
     return Math.max(start, end);
@@ -184,7 +152,7 @@ class CssSerializer {
     this.visit(root, 0, false);
   }
 
-  private visit(node: PostCssNodeLike, depth: number, insideRule: boolean): void {
+  private visit(node: AnyPostCssNode, depth: number, insideRule: boolean): void {
     assertDepth(depth);
     switch (node.type) {
       case 'atrule': {
@@ -196,7 +164,7 @@ class CssSerializer {
         break;
       }
       case 'document': {
-        for (const child of node.nodes ?? []) {
+        for (const child of node.nodes) {
           this.visit(child, depth, insideRule);
         }
         break;
@@ -215,10 +183,10 @@ class CssSerializer {
     }
   }
 
-  private visitRoot(node: PostCssNodeLike, depth: number, insideRule: boolean): void {
+  private visitRoot(node: Root, depth: number, insideRule: boolean): void {
     const start = this.startOf(node);
     const end = this.endOf(node);
-    const children = node.nodes ?? [];
+    const children = node.nodes;
     // A styled template (or any root with bare declarations) is only valid
     // CSS once it is wrapped in a rule.
     const needsWrapper =
@@ -235,10 +203,10 @@ class CssSerializer {
     }
   }
 
-  private visitRule(node: PostCssNodeLike, depth: number): void {
+  private visitRule(node: Rule, depth: number): void {
     const start = this.startOf(node);
     const end = this.endOf(node);
-    let selector = maskPreprocessorSyntax(node.selector ?? '');
+    let selector = maskPreprocessorSyntax(node.selector);
     if (selector.trim() === '') {
       // Keep the block parseable when the selector is entirely interpolated.
       selector = '*';
@@ -246,15 +214,15 @@ class CssSerializer {
 
     this.emit(selector, (index) => start + index);
     this.emit('{', () => start + selector.length);
-    for (const child of node.nodes ?? []) {
+    for (const child of node.nodes) {
       this.visit(child, depth + 1, true);
     }
     this.emit('}', () => Math.max(start, end - 1));
   }
 
-  private visitDeclaration(node: PostCssNodeLike): void {
+  private visitDeclaration(node: Declaration): void {
     const start = this.startOf(node);
-    const rawProp = node.prop ?? '';
+    const rawProp = node.prop;
     if (
       rawProp === '' ||
       rawProp.startsWith('$') ||
@@ -267,8 +235,8 @@ class CssSerializer {
     }
 
     const prop = rawProp.startsWith('--') ? rawProp : rawProp.toLowerCase();
-    const rawValue = node.value ?? '';
-    const between = typeof node.raws?.['between'] === 'string' ? node.raws['between'] : ': ';
+    const rawValue = node.value;
+    const between = typeof node.raws['between'] === 'string' ? node.raws['between'] : ': ';
     const value = maskPreprocessorSyntax(rawValue);
     const valueStart = start + rawProp.length + between.length;
 
@@ -277,14 +245,14 @@ class CssSerializer {
     this.emit(value, (index) => valueStart + index);
 
     if (node.important === true) {
-      const important = typeof node.raws?.['important'] === 'string' ? node.raws['important'] : ' !important';
+      const important = typeof node.raws['important'] === 'string' ? node.raws['important'] : ' !important';
       this.emit(important, (index) => valueStart + rawValue.length + index);
     }
     this.emit(';', () => valueStart + rawValue.length);
   }
 
-  private visitAtRule(node: PostCssNodeLike, depth: number, insideRule: boolean): void {
-    const name = (node.name ?? '').toLowerCase();
+  private visitAtRule(node: AtRule, depth: number, insideRule: boolean): void {
+    const name = node.name.toLowerCase();
     if (name === '') {
       return;
     }
@@ -292,7 +260,7 @@ class CssSerializer {
     const end = this.endOf(node);
 
     if (this.preprocessor) {
-      const raws = node.raws ?? {};
+      const raws = node.raws as Record<string, unknown>;
       if (typeof raws['afterName'] === 'string' && raws['afterName'].includes(':')) {
         // Less variable (`@color: red`).
         return;
@@ -322,7 +290,7 @@ class CssSerializer {
       }
     }
 
-    const params = node.params ?? '';
+    const params = node.params;
     const maskedParams = maskPreprocessorSyntax(params);
     const paramsStart = Math.max(start + 1 + name.length, this.source.indexOf(params, start + 1 + name.length));
 
@@ -357,7 +325,8 @@ class CssSerializer {
       return [{ end: this.source.length, start: 0 }];
     }
 
-    const raws = root.raws ?? {};
+    // Synthetic roots passed by tests may omit `raws`.
+    const raws = (root as { raws?: Record<string, unknown> }).raws ?? {};
     const ranges: Array<{ end: number; start: number }> = [];
     const start = this.startOf(root);
 
@@ -375,81 +344,10 @@ class CssSerializer {
   /** Expand object-notation styles that belong to this root as CSS. */
   appendObjectNotation(root: PostCssRootLike): void {
     const ranges = this.objectRanges(root);
-    if (ranges.length === 0) {
-      return;
-    }
-
-    const entries = extractCssObjectEntries(this.source).filter((entry) => {
-      const start = entry.type === 'decl' ? entry.keyStart : entry.type === 'rule' ? entry.selectorStart : entry.start;
-      return ranges.some((range) => start >= range.start && start < range.end);
-    });
-    if (entries.length === 0) {
-      return;
-    }
-
-    const first = entries[0];
-    const wrapperStart =
-      first == null
-        ? 0
-        : first.type === 'decl'
-          ? first.keyStart
-          : first.type === 'rule'
-            ? first.selectorStart
-            : first.start;
-    this.emit('*{', () => wrapperStart);
-    for (const entry of entries) {
-      this.appendObjectEntry(entry, 0);
-    }
-    this.emit('}', () => this.source.length);
-  }
-
-  private appendObjectEntry(entry: CssObjectEntry, depth: number): void {
-    assertDepth(depth);
-    switch (entry.type) {
-      case 'atrule': {
-        this.emit('@', () => entry.start);
-        this.emit(entry.name, (index) => entry.start + 1 + index);
-        if (entry.params !== '') {
-          this.emit(' ', () => entry.paramsStart - 1);
-          this.emit(maskInterpolations(entry.params), (index) => entry.paramsStart + index);
-        }
-        this.emit('{', () => entry.paramsEnd);
-        for (const child of entry.children) {
-          this.appendObjectEntry(child, depth + 1);
-        }
-        this.emit('}', () => entry.paramsEnd);
-        break;
-      }
-      case 'decl': {
-        const keyLength = Math.max(1, entry.keyEnd - entry.keyStart);
-        this.emit(entry.prop, (index) => entry.keyStart + Math.min(index, keyLength - 1));
-        this.emit(': ', () => entry.keyEnd);
-
-        const important = /!important\s*$/i.exec(entry.value);
-        const valueText = important == null ? entry.value : entry.value.slice(0, important.index).trimEnd();
-        this.emit(valueText, (index) => entry.valueStart + index);
-
-        if (important != null) {
-          const bang = entry.valueStart + important.index;
-          this.emit(' !important', (index) => bang + index);
-        }
-        this.emit(';', () => entry.valueEnd);
-        break;
-      }
-      case 'rule': {
-        const selector = entry.selector;
-        const needsPrefix = /^[>+~]/.test(selector.trim());
-        if (needsPrefix) {
-          this.emit('& ', () => entry.selectorStart);
-        }
-        this.emit(selector, (index) => entry.selectorStart + index);
-        this.emit('{', () => entry.selectorEnd);
-        for (const child of entry.children) {
-          this.appendObjectEntry(child, depth + 1);
-        }
-        this.emit('}', () => entry.selectorEnd);
-        break;
-      }
+    if (ranges.length > 0) {
+      emitCssObjectEntries(this.source, ranges, (text, origin) => {
+        this.emit(text, origin);
+      });
     }
   }
 }

@@ -2,51 +2,38 @@ import postcss from 'postcss';
 import type { Document, ProcessOptions } from 'postcss';
 import styledSyntax from 'postcss-styled-syntax';
 
-const OBJECT_ONLY_ROOT = Symbol('css-browser-compat.object-only-root');
-
-type MarkedRoot = postcss.Root & { [OBJECT_ONLY_ROOT]?: boolean };
+const OBJECT_ONLY = Symbol('css-browser-compat.object-only-root');
+type MarkedRoot = postcss.Root & { [OBJECT_ONLY]?: boolean };
 
 /**
- * postcss-styled-syntax only creates roots for template literals. When a file
- * contains nothing but object notation (`styled.div({...})`, `css({...})`),
- * stylelint would never call the rule. Add one empty root that spans the whole
- * source so the object scanner has something to visit.
+ * postcss-styled-syntax only creates roots for template literals. For a file
+ * with nothing but object notation, add one empty root spanning the source so
+ * stylelint calls the rule and the object scanner has something to visit.
  */
-function appendObjectOnlyRoot(document: Document, code: string, options: ProcessOptions): void {
+function parse(css: string | { toString(): string }, opts: ProcessOptions = {}): Document {
+  const code = css.toString();
+  const document = styledSyntax.parse(code, opts) as Document;
   if (document.nodes.length > 0) {
-    return;
+    return document;
   }
 
   const root = postcss.root() as MarkedRoot;
-  root[OBJECT_ONLY_ROOT] = true;
+  root[OBJECT_ONLY] = true;
   root.source = {
-    input: document.source?.input ?? new postcss.Input(code, options),
+    input: document.source?.input ?? new postcss.Input(code, opts),
     start: { column: 1, line: 1, offset: 0 },
   };
-  // The view reads object notation from the JavaScript around a root:
-  // `codeAfter` from offset 0 covers the complete file.
+  // `codeAfter` from offset 0 covers the complete file for the object scanner.
   root.raws = { codeAfter: code, isRuleLike: true, styledSyntaxRangeEnd: 0 };
   document.append(root);
-}
-
-function parse(css: string | { toString(): string }, opts: ProcessOptions = {}): Document {
-  const code = typeof css === 'string' ? css : css.toString();
-  const document = styledSyntax.parse(code, opts) as Document;
-  appendObjectOnlyRoot(document, code, opts);
   return document;
 }
 
 function stringify(node: postcss.AnyNode, builder: postcss.Builder): void {
-  if ((node as MarkedRoot)[OBJECT_ONLY_ROOT] === true) {
-    return;
-  }
-  if (typeof styledSyntax.stringify === 'function') {
+  if ((node as MarkedRoot)[OBJECT_ONLY] !== true && typeof styledSyntax.stringify === 'function') {
     styledSyntax.stringify(node, builder);
   }
 }
 
-/**
- * PostCSS syntax for CSS-in-JS that covers template literals and object
- * notation. Pass it to stylelint's `customSyntax` option.
- */
+/** PostCSS syntax for CSS-in-JS: template literals and object-only files. */
 export const cssInJsSyntax = { parse, stringify } satisfies postcss.Syntax;

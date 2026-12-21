@@ -9,8 +9,8 @@ import { describe, expect, test } from 'vitest';
 import { lint as lintCore } from '~/core';
 
 import { cssInJsSyntax } from '../src/css_in_js_syntax';
+import { plugin } from '../src/index';
 import { adaptPostCssRoot, mapEnd, mapStart } from '../src/postcss_adapter';
-import { plugin } from '../src/rule';
 
 const htmlSyntax = { parse: postcssHtml.parse, stringify: postcssHtml.stringify };
 
