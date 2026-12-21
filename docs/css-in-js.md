@@ -178,25 +178,6 @@ rule.
 styled-syntax markers) or a preprocessor. Plain CSS keeps reporting native
 nesting.
 
-## Object-only files
-
-A file with only object notation has no PostCSS root, so stylelint never calls
-the rule. `stylelint-browser-compat/css-in-js` exports `cssInJsSyntax`, a thin
-wrapper around `postcss-styled-syntax` that appends an empty root spanning the
-whole source in that case.
-
-```js
-import { cssInJsSyntax } from 'stylelint-browser-compat/css-in-js';
-
-export default {
-  customSyntax: cssInJsSyntax,
-  plugins: ['stylelint-browser-compat'],
-  rules: {
-    'plugin/browser-compat': [true, { browserslist: ['iOS >= 15'] }],
-  },
-};
-```
-
 ## Parity and performance
 
 - `packages/stylelint-browser-compat/tests/postcss_adapter.spec.ts` compares
@@ -231,17 +212,39 @@ extraction only sees a CSSTree stylesheet. (c) is used inside it (PostCSS
 provides the nodes and their positions), while (a), (b) and (e) would either
 duplicate detection or bring syntax context back into the common layer.
 
+## Library reuse options
+
+Reusing an existing library was considered for each remaining part of the
+adapter. "Lines saved" is against the 1011 source lines of the adopted design.
+
+| Option                                              | Lines saved      | Added dependency                 | Maintainability          | Testability                                                  | Decision                                                                                                            |
+| --------------------------------------------------- | ---------------- | -------------------------------- | ------------------------ | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| PostCSS node types and `source` positions           | about 35         | none (PostCSS is already a peer) | high: no structural copy | high                                                         | adopted                                                                                                             |
+| PostCSS `walkDecls` / `walkRules` / `walkAtRules`   | 0                | none                             | medium                   | high                                                         | not adopted: the serializer needs ordered recursion, inlining and parent context, which flat walkers do not express |
+| `@eslint/css-tree` parse contexts / lexer           | 0 in the adapter | none                             | high                     | high                                                         | already used where it helps (selector and value parsing stays in core)                                              |
+| `postcss-selector-parser`                           | 0                | new                              | medium                   | medium                                                       | not adopted: selectors are parsed by CSSTree in the shared layer                                                    |
+| `postcss-values-parser`                             | 0                | new                              | medium                   | medium                                                       | not adopted: core already has a CSSTree value parser                                                                |
+| `postcss-js`                                        | 0                | new                              | medium                   | low: no source positions                                     | not adopted: it converts JS values to a new AST, losing the position map                                            |
+| `@emotion/serialize` / `stylis` for object notation | up to about 60   | heavy                            | medium                   | low: no origin map, positions would have to be reconstructed | not adopted                                                                                                         |
+| Acorn (or another JS parser) for object extraction  | up to about 300  | heavy, plus TS/JSX plugins       | medium                   | high                                                         | not adopted: TS/TSX and position-preserving extraction still need custom code                                       |
+| Merge the two CSS-in-JS spec files                  | test-only        | none                             | high                     | high                                                         | adopted                                                                                                             |
+
+The one clear win from a library is PostCSS itself: its node types describe the
+input and its `source` data is the position authority. Generation and masking
+still need to be ours to keep exact offsets.
+
 ## Limitations
 
 - The adapter can only recover what CSSTree can parse from the serialized CSS.
   PostCSS-specific constructs that do not serialize to CSS may be lost.
 - Object notation only handles literal values; variables, calls, conditions
   and spreads are skipped.
+- Object-only files are not supported through stylelint: postcss-styled-syntax
+  creates no PostCSS root for object notation, so the rule is never called.
 - Regex literals in JavaScript are not masked when scanning object notation.
 - Interpolated property names and at-rule preludes are not resolved.
 - Preprocessor variables, mixins and functions are not evaluated.
 - `@include { ... }` content blocks are skipped with the whole directive.
-- `cssInJsSyntax` requires `postcss-styled-syntax` to be installed.
 
 ## Testing
 
@@ -251,5 +254,5 @@ duplicate detection or bring syntax context back into the common layer.
   masking, parity, preprocessor classification, offsets without `offset`) and
   stylelint integration on versions 14, 14.16, 15, 16, 17 and 18 with
   postcss-styled-syntax, postcss-scss, postcss-less, SugarSS, postcss-html
-  (Vue/Svelte) and `cssInJsSyntax`.
+  (Vue/Svelte).
 - `packages/eslint-plugin-css-browser-compat/tests` - the `@eslint/css` path.

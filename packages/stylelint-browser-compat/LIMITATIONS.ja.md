@@ -12,7 +12,7 @@
 - アダプタは設定されたカスタム構文の PostCSS AST を CSS テキストにシリアライズし、`@eslint/css-tree` で再パースして、文字単位の origin map で元ファイルの位置に戻します。PostCSS が保持していても CSSTree が解析できない構文は復帰されるか落とされます。
 - CSS-in-JS の object 記法（`styled.div({...})`、`css({...})`）はアダプタが CSS に展開します。リテラル値のみが対象で、変数・関数呼び出し・条件式・スプレッドはスキップします。
 - `&` は CSS-in-JS コンポーネント配下と preprocessor ドキュメントでは native nesting として報告しません（styled-components、emotion、Sass、Less が自ら展開するため）。アダプタはこの抑制を feature id のメタデータとして core に渡し、素の CSS では従来どおり報告します。
-- object 記法だけのファイルは `stylelint-browser-compat/css-in-js` のカスタム構文（`cssInJsSyntax`）が必要です。ルールが訪問できる空の root を追加します。
+- object 記法だけのファイルは stylelint 経由では非対応です。postcss-styled-syntax は object 記法の PostCSS root を作らないため、ルールが呼ばれません。
 - preprocessor と判定された入力では、制御構文（`@if`、`@each`、`@mixin` など）の中身をインライン化し、ディレクティブのみの at-rule（`@include`、`@use` など）をスキップします。素の CSS の `@mixin` / `@function` は CSS の at-rule として報告します。
 - プロパティ名が補間されている場合（`${x}: red`）はプロパティが不明なためスキップします。
 - オプションは core の zod スキーマで検証します。不正なオプションは stylelint のオプション検証で報告されます。
