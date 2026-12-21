@@ -73,12 +73,12 @@
     "postcss-styled-syntax": ">=0.7.0",
     "stylelint": ">=14.16.0"
   },
-  "engines": {
-    "node": ">=22.0.0"
-  },
   "peerDependenciesMeta": {
     "postcss-styled-syntax": {
       "optional": true
     }
+  },
+  "engines": {
+    "node": ">=22.0.0"
   }
 }
