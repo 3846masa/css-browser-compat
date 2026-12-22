@@ -124,35 +124,42 @@ at-rules, so plain `.css` files keep reporting them.
 
 ### 3. Object-notation expansion
 
-`css_in_js.ts` scans the JavaScript source (strings,
-templates and comments masked) for `styled.*`, `styled(...)`, `styled.attrs(...)`,
-`css(...)` and `css={{...}}` calls. Keys are normalized (`textWrap` →
-`text-wrap`), nested objects become rules or at-rules, arrays become fallback
-declarations and literal values become declarations.
+`css_in_js.ts` parses the JavaScript/TypeScript source with
+`@babel/parser` (JSX + TypeScript plugins) and walks the AST for `styled.*`,
+`styled(...)`, `styled.attrs(...)`, `css(...)` and `css={{...}}` calls whose
+argument is an object literal. Keys are normalized (`textWrap` → `text-Wrap`,
+which the document view lowercases), nested objects become rules or at-rules,
+arrays become fallback declarations and literal values become declarations.
 
-`emitCssObjectEntries` turns those objects into CSS (`*{ ... }` around each
-object) and records an origin for every generated character:
+`emitCssObjectEntries` edits the source in place with magic-string instead of
+generating a new CSS string:
 
-- property characters map onto the original key (capped at its end),
-- value characters map onto the original value text,
-- selectors and at-rule params map onto their key ranges.
+- quotes are removed, the object's own braces are reused,
+- a `-` is inserted before uppercase letters of property names,
+- `,` separators become `;`,
+- the call wrapper (`css(`, `styled.div(`, ...) is removed.
 
 Entries are only expanded for the source region that belongs to the current
 root (`raws.codeBefore` / `raws.codeAfter`), so a file with many components
 reports each object once.
 
-### 4. Serialization
+### 4. Serialization and source map
 
-PostCSS nodes are written as CSS:
+The adapter does not build a new string node by node. It starts from the
+original file in a `MagicString` and only removes or overwrites what is not
+CSS:
 
-- declarations: `prop`, `raws.between`, masked value and `!important`,
-- rules: masked selector, a block, and children,
-- at-rules: `@name`, masked params, and a block or `;`,
+- declarations keep their PostCSS text; values are masked and the statement
+  is terminated with `;`,
+- rules keep their selector (masked), braces and children,
+- at-rules keep their header (params masked) and block,
+- preprocessor control flow is inlined or skipped (see below),
 - comments and PreCSS variables are dropped.
 
-Every emitted character is pushed together with its original offset. PostCSS
-positions without `offset` (older PostCSS used by stylelint 14/15) are resolved
-from line starts.
+Everything that stays in the output keeps its original characters, so
+`magicString.generateMap({ hires: true })` produces a standard high-resolution
+source map for free. PostCSS positions without `offset` (older PostCSS used by
+stylelint 14/15) are resolved from line starts.
 
 ### 5. Declaration-only and styled roots
 
@@ -162,13 +169,10 @@ CSSTree drops a stylesheet that starts with bare declarations.
 
 ### 6. Position mapping
 
-After `lint()` returns diagnostics in generated coordinates:
-
-- `start = origins[start]`,
-- `end = origins[end - 1] + 1` (or `start` for empty ranges).
-
-The stylelint rule converts these absolute offsets back to line/column with
-`createLocator(source)` and reports explicit `start`/`end` positions. This also
+After `lint()` returns diagnostics in generated coordinates, the adapter
+converts each offset to line/column with `createLocator` and asks
+`@jridgewell/trace-mapping` (`originalPositionFor`) for the original position.
+The stylelint rule reports those explicit `start`/`end` positions. This also
 works for diagnostics that lie outside the style block stylelint handed to the
 rule.
 
@@ -202,36 +206,44 @@ and the last row is the adopted design.
 | a. Emit features directly from a PostCSS visitor | would duplicate the collectors      | -         | unchanged       | low: every feature needs a second implementation | fast                         | low: two detection paths             | adapters drift apart                                                              |
 | b. Work on source text and ranges only           | -                                   | -         | unchanged       | medium                                           | fast                         | medium                               | parent context (media depth, display, writing mode) is lost                       |
 | c. Lean on PostCSS `walk*` helpers               | -                                   | -         | unchanged       | high                                             | same                         | good                                 | helpers cannot express nesting context or positions; a serializer is still needed |
-| d. Serialize + CSSTree re-parse + origin map     | 1050                                | 4         | unchanged       | high: one AST, one extraction                    | about 11.3 ms per 1000 rules | good: one core path                  | CSSTree recovery limits, origin map                                               |
+| d. Serialize + CSSTree re-parse + source map     | 1008                                | 3         | unchanged       | high: one AST, one extraction                    | about 11.2 ms per 1000 rules | good: one core path                  | CSSTree recovery limits, source map                                               |
 | e. Move the adapter into core                    | core would grow by about 1000 lines | 1 package | larger core API | high                                             | same                         | poor: breaks the single-context core | core depends on PostCSS                                                           |
 | f. Table-driven handlers                         | similar to d                        | 4         | unchanged       | high                                             | same                         | marginal                             | the switch is already a table; no real reduction                                  |
 
-The adopted design is (d) with the object expansion folded into a single
-emitter: the adapter is a linear serializer plus an origin map, and the shared
-extraction only sees a CSSTree stylesheet. (c) is used inside it (PostCSS
-provides the nodes and their positions), while (a), (b) and (e) would either
-duplicate detection or bring syntax context back into the common layer.
+The adopted design is (d) with magic-string: the adapter edits the original
+text into CSS and lets the standard source-map machinery do the mapping, and the
+shared extraction only sees a CSSTree stylesheet. (c) is used inside it
+(PostCSS provides the nodes and their positions), while (a), (b) and (e) would
+either duplicate detection or bring syntax context back into the common layer.
 
 ## Library reuse options
 
 Reusing an existing library was considered for each remaining part of the
-adapter. "Lines saved" is against the 1011 source lines of the adopted design.
+adapter. "Lines saved" is against the 1008 source lines of the adopted design.
 
-| Option                                              | Lines saved      | Added dependency                 | Maintainability          | Testability                                                  | Decision                                                                                                            |
-| --------------------------------------------------- | ---------------- | -------------------------------- | ------------------------ | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
-| PostCSS node types and `source` positions           | about 35         | none (PostCSS is already a peer) | high: no structural copy | high                                                         | adopted                                                                                                             |
-| PostCSS `walkDecls` / `walkRules` / `walkAtRules`   | 0                | none                             | medium                   | high                                                         | not adopted: the serializer needs ordered recursion, inlining and parent context, which flat walkers do not express |
-| `@eslint/css-tree` parse contexts / lexer           | 0 in the adapter | none                             | high                     | high                                                         | already used where it helps (selector and value parsing stays in core)                                              |
-| `postcss-selector-parser`                           | 0                | new                              | medium                   | medium                                                       | not adopted: selectors are parsed by CSSTree in the shared layer                                                    |
-| `postcss-values-parser`                             | 0                | new                              | medium                   | medium                                                       | not adopted: core already has a CSSTree value parser                                                                |
-| `postcss-js`                                        | 0                | new                              | medium                   | low: no source positions                                     | not adopted: it converts JS values to a new AST, losing the position map                                            |
-| `@emotion/serialize` / `stylis` for object notation | up to about 60   | heavy                            | medium                   | low: no origin map, positions would have to be reconstructed | not adopted                                                                                                         |
-| Acorn (or another JS parser) for object extraction  | up to about 300  | heavy, plus TS/JSX plugins       | medium                   | high                                                         | not adopted: TS/TSX and position-preserving extraction still need custom code                                       |
-| Merge the two CSS-in-JS spec files                  | test-only        | none                             | high                     | high                                                         | adopted                                                                                                             |
+| Option                                              | Lines saved      | Added dependency                     | Maintainability                   | Testability                                                  | Decision                                                                                                            |
+| --------------------------------------------------- | ---------------- | ------------------------------------ | --------------------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| PostCSS node types and `source` positions           | about 35         | none (PostCSS is already a peer)     | high: no structural copy          | high                                                         | adopted                                                                                                             |
+| `magic-string` for the generated CSS + source map   | about 60         | magic-string                         | high: no hand-written origin list | high                                                         | adopted: it generates a standard `hires` map from in-place edits                                                    |
+| `@jridgewell/trace-mapping` for the consumer        | about 30         | @jridgewell/trace-mapping            | high: standard consumer           | high                                                         | adopted                                                                                                             |
+| `@babel/parser` for object notation                 | about 180        | @babel/parser (+ @babel/types types) | high: full JS/TS/JSX parser       | high                                                         | adopted: replaces the hand-written JS scanner                                                                       |
+| PostCSS `walkDecls` / `walkRules` / `walkAtRules`   | 0                | none                                 | medium                            | high                                                         | not adopted: the serializer needs ordered recursion, inlining and parent context, which flat walkers do not express |
+| `@eslint/css-tree` parse contexts / lexer           | 0 in the adapter | none                                 | high                              | high                                                         | already used where it helps (selector and value parsing stays in core)                                              |
+| `postcss-selector-parser`                           | 0                | new                                  | medium                            | medium                                                       | not adopted: selectors are parsed by CSSTree in the shared layer                                                    |
+| `postcss-values-parser`                             | 0                | new                                  | medium                            | medium                                                       | not adopted: core already has a CSSTree value parser                                                                |
+| `postcss-js`                                        | 0                | new                                  | medium                            | low: no source positions                                     | not adopted: it converts JS values to a new AST, losing the position map                                            |
+| `@emotion/serialize` / `stylis` for object notation | up to about 60   | heavy                                | medium                            | low: no origin map, positions would have to be reconstructed | not adopted                                                                                                         |
+| Acorn (or another JS parser) for object extraction  | up to about 300  | heavy, plus TS/JSX plugins           | medium                            | high                                                         | superseded by `@babel/parser`, which handles TSX without extra plugins                                              |
+| Merge the two CSS-in-JS spec files                  | test-only        | none                                 | high                              | high                                                         | adopted                                                                                                             |
 
-The one clear win from a library is PostCSS itself: its node types describe the
-input and its `source` data is the position authority. Generation and masking
-still need to be ours to keep exact offsets.
+The adapter is 1008 source lines (3 files) after adopting magic-string,
+trace-mapping and Babel. The 500-line target was not reached: the two inputs
+(PostCSS structure with preprocessor semantics, and JavaScript object literals)
+plus exact start/end mapping need both an editor and an object extractor. The
+PostCSS/source-map adapter alone (`postcss_adapter.ts` + the stylelint rule) is
+about 537 lines; the rest is the CSS-in-JS object helper. Dropping SugarSS brace
+recovery, JSX object props or preprocessor classification would get closer, but
+each is covered by a required behaviour.
 
 ## Limitations
 
