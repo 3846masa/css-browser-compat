@@ -9,6 +9,7 @@
 ## アダプタ固有の制限
 
 - CSS 構文のみを解析します。DOM の状態、実行時のレイアウト、ブラウザ内部の挙動は見えません。
+- plain な CSS のみを解析します。CSS-in-JS やプリプロセッサの構文はサポートしません。必要な場合は stylelint アダプタを custom syntax と組み合わせてください。
 - ルールは `StyleSheet` ノードで 1 回だけ実行され、すべての診断をそこで報告します。CSS のパースエラーは ESLint 自身が報告し、core が例外を投げた場合は ESLint がルールエラーとして報告します。
 - オプションは ESLint の `meta.schema`（core の zod スキーマから生成）と、実行時の core スキーマの両方で検証されます。不正なオプションは無視されずエラーになります。
 - browserslist の設定は `context.filename` から解決します。

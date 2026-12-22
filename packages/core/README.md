@@ -55,6 +55,20 @@ Returns `Diagnostic[]`.
 
 It throws a `CompatError` (with a `code` such as `INVALID_AST`, `INVALID_OPTIONS`, `BROWSERSLIST`, `NO_TARGETS` or `TOO_DEEP`) for expected input errors, including a browserslist query that cannot be resolved.
 
+### `lintCssObject(object, options?, context?)`
+
+Lints a CSS-in-JS style object and returns `{ code, diagnostics }`.
+
+- `object` (`CssObject`) - a style object. camelCase keys become kebab-case, arrays become repeated declarations (fallbacks), and nested objects become nested rules (`&:hover`, `.child`, `@media ...`).
+- `options` / `context` - the same as `lint`.
+- `code` - the generated stylesheet (wrapped in a synthetic `a` rule when the object contains declarations). `diagnostics` are offsets into this code, because an object has no source text.
+
+Numbers are emitted as written (no `px` is added). See [LIMITATIONS.md](./LIMITATIONS.md).
+
+### `stringifyCssObject(object)`
+
+Serializes a CSS-in-JS style object to the stylesheet used by `lintCssObject`.
+
 ### `Diagnostic`
 
 | Field           | Type     | Description                                                         |

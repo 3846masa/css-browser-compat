@@ -9,6 +9,7 @@ This package is a thin [`@eslint/css`](https://github.com/eslint/css) adapter ar
 ## Adapter-specific limitations
 
 - Only CSS syntax is analyzed. DOM state, runtime layout, and browser internals are not visible.
+- Only plain CSS is analyzed. CSS-in-JS and preprocessor syntaxes are not supported; use the stylelint adapter with a custom syntax for those.
 - The rule runs once on the `StyleSheet` node and reports every diagnostic at that point. CSS parse errors are reported by ESLint itself; if the core throws, ESLint reports it as a rule error.
 - Options are validated by ESLint's `meta.schema` (generated from the core zod schema) and again with the core schema at runtime. Invalid options raise an error instead of being ignored.
 - The browserslist configuration is resolved from `context.filename`.

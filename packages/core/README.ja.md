@@ -55,6 +55,20 @@ for (const diagnostic of diagnostics) {
 
 想定される入力エラー（解決できない browserslist クエリを含む）では、`INVALID_AST`、`INVALID_OPTIONS`、`BROWSERSLIST`、`NO_TARGETS`、`TOO_DEEP` などの `code` を持つ `CompatError` を投げます。
 
+### `lintCssObject(object, options?, context?)`
+
+CSS-in-JS のスタイル object を検査し、`{ code, diagnostics }` を返します。
+
+- `object`（`CssObject`）- スタイル object。camelCase のキーは kebab-case になり、配列は同じ宣言の繰り返し（フォールバック）、ネストした object はネストしたルール（`&:hover`、`.child`、`@media ...`）になります。
+- `options` / `context` - `lint` と同じです。
+- `code` - 生成されたスタイルシート（object に宣言が含まれる場合は合成した `a` ルールで包まれます）。object には元のソーステキストがないため、`diagnostics` はこのコードへのオフセットです。
+
+数値はそのまま出力されます（`px` は付けません）。詳しくは [LIMITATIONS.ja.md](./LIMITATIONS.ja.md) を参照してください。
+
+### `stringifyCssObject(object)`
+
+CSS-in-JS のスタイル object を、`lintCssObject` が使うスタイルシートへシリアライズします。
+
 ### `Diagnostic`
 
 | フィールド      | 型       | 説明                                                              |

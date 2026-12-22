@@ -36,6 +36,7 @@
 - browserslist が同じブラウザの複数バージョンを選んだ場合、最も古いものだけを検査します。追加された機能には保守的ですが、新しいバージョンで削除された機能を見逃すことがあります。
 - スタイルシート、セレクタ、値のネストが 256 段を超える場合は解析せずエラーにします。
 - `@media` / `@supports` 以外の at-rule prelude 内のセレクタやメディア条件（`@scope`、`@import`、`@custom-media`、`@custom-selector` など）はまだ解析しません。`@supports selector()` のセレクタ引数も `@supports` の機能としてしか検査せず、セレクタとして走査しません。
+- CSS-in-JS の object 記法（`lintCssObject`）は解析前に合成スタイルシートへシリアライズします。診断は生成された CSS へのオフセットで、数値は `px` に変換せず、ネストした object のキーはセレクタ（`&:hover`、`.child`、`@media ...`）として扱います。
 
 ## accept テストのみでカバーしている機能
 

@@ -9,7 +9,7 @@ This package is a thin stylelint adapter around [`@3846masa/css-browser-compat`]
 ## Adapter-specific limitations
 
 - Only CSS syntax is analyzed. DOM state, runtime layout, and browser internals are not visible.
-- Diagnostics are reported against the parsed PostCSS root, but detection re-parses the CSS text with `@eslint/css-tree`. The PostCSS AST produced by stylelint's custom syntax is not used for detection, so non-standard syntaxes (e.g. SCSS) are only analyzed when `@eslint/css-tree` can recover from them. Standard CSS nesting is supported.
+- Diagnostics are reported against the parsed PostCSS root. Detection runs on a CSS serialization of that root with a source map, so positions are mapped back to the original file. Comments, template-literal interpolations and preprocessor-only constructs are masked with same-length whitespace: features written only inside an interpolation cannot be detected, preprocessor variables are not resolved, and nested properties are not flattened. Declaration-only roots (CSS-in-JS) are wrapped in a synthetic `a` rule. `&` is reported as `selectors.nesting` because stylis expands it at build time; allow it with `allow.features` when needed. CSS-in-JS object notation is only available in the core API (`lintCssObject`).
 - Options are validated with the core zod schema. Invalid options are reported by stylelint's option validation.
 - The browserslist configuration is resolved from the linted file's path when stylelint provides it; otherwise browserslist uses its default query.
 - Expected input errors from core (invalid AST, no supported browser targets, nesting limit) are reported as file-level warnings instead of aborting the run.
