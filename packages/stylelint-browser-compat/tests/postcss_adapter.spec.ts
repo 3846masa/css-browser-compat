@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-misused-spread -- synthetic fixtures */
 import * as csstree from '@eslint/css-tree';
 import postcss from 'postcss';
 import type { ChildNode } from 'postcss';
@@ -6,7 +5,7 @@ import { describe, expect, test } from 'vitest';
 import { lint } from '~/core';
 
 import type { AdaptPostCssOptions, PostCssRootLike } from '../src/postcss_adapter';
-import { adaptPostCssRoot, mapEnd, mapStart } from '../src/postcss_adapter';
+import { adaptPostCssRoot } from '../src/postcss_adapter';
 
 function positionAt(code: string, offset: number): { column: number; line: number; offset: number } {
   const lines = code.slice(0, offset).split('\n');
@@ -25,7 +24,13 @@ function declaration(code: string, prop: string, value: string): ChildNode {
     important: false,
     prop,
     raws: { between: code.slice(start + prop.length, valueStart) },
-    source: { end: positionAt(code, valueStart + value.length), start: positionAt(code, start) },
+    source: {
+      end: positionAt(
+        code,
+        code[valueStart + value.length] === ';' ? valueStart + value.length + 1 : valueStart + value.length,
+      ),
+      start: positionAt(code, start),
+    },
     type: 'decl',
     value,
   });
@@ -41,9 +46,23 @@ function lintPostCss(
   return lint(adapted.code, adapted.ast, lintOptions, {
     suppressedFeatureIds: adapted.suppressedFeatureIds,
   }).map((diagnostic) => {
-    const start = mapStart(adapted.origins, diagnostic.start);
-    return { ...diagnostic, end: Math.max(start, mapEnd(adapted.origins, diagnostic.end)), start };
+    const start = adapted.toOriginalPosition(diagnostic.start);
+    const end = adapted.toOriginalPosition(diagnostic.end);
+    if (start == null || end == null) {
+      return diagnostic;
+    }
+    const startOffset = toOffset(code, start);
+    return { ...diagnostic, end: Math.max(startOffset, toOffset(code, end)), start: startOffset };
   });
+}
+
+function toOffset(code: string, position: { column: number; line: number }): number {
+  const lines = code.split('\n');
+  let offset = 0;
+  for (let index = 0; index < position.line - 1; index += 1) {
+    offset += (lines[index]?.length ?? 0) + 1;
+  }
+  return offset + position.column - 1;
 }
 
 describe('PostCSS adapter', () => {
@@ -134,12 +153,10 @@ describe('PostCSS adapter', () => {
     // Styled syntax markers are enough to detect CSS-in-JS.
     expect(lintPostCss(code, root).map((diagnostic) => diagnostic.featureId)).not.toContain('selectors.nesting');
 
-    const plainRoot = rootFixture({
-      ...root,
-      nodes: [{ ...root.nodes[0], raws: {} }],
-      raws: {},
-    });
-    expect(lintPostCss(code, plainRoot).map((diagnostic) => diagnostic.featureId)).toContain('selectors.nesting');
+    const plainCode = 'a { &:hover { color: red; } }';
+    expect(lintPostCss(plainCode, postcss.parse(plainCode)).map((diagnostic) => diagnostic.featureId)).toContain(
+      'selectors.nesting',
+    );
   });
 
   test('reads object notation from a PostCSS document', () => {

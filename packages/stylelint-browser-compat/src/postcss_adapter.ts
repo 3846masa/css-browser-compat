@@ -1,31 +1,29 @@
-import { CompatError } from '@3846masa/css-browser-compat';
+import { CompatError, createLocator } from '@3846masa/css-browser-compat';
 import type { StyleSheetLike } from '@3846masa/css-browser-compat';
 import * as csstree from '@eslint/css-tree';
-import type { AtRule, ChildNode, Declaration, Document, Position, Root, Rule } from 'postcss';
+import { originalPositionFor, TraceMap } from '@jridgewell/trace-mapping';
+import MagicString from 'magic-string';
+import type { ChildNode, Document, Position, Root } from 'postcss';
 
 import { emitCssObjectEntries, maskPreprocessorSyntax } from './css_in_js';
 
 export type AnyPostCssNode = ChildNode | Document | Root;
-
 export type PostCssRootLike = Document | Root;
 
 export type AdaptPostCssOptions = {
-  /** Treat the document as CSS-in-JS (object notation, `&` expansion). */
   cssInJs?: boolean | undefined;
-  /** Treat the document as a preprocessor dialect (SCSS, Less, ...). */
   preprocessor?: boolean | undefined;
 };
 
 export type AdaptedPostCssDocument = {
-  /** The CSSTree stylesheet parsed from `code`. */
   ast: StyleSheetLike;
-  /** Serialized CSS text. Offsets in `origins` refer to this string. */
   code: string;
-  /** Generated offset → original source offset. */
-  origins: number[];
-  /** Feature ids that are not real compatibility issues in this document. */
   suppressedFeatureIds: string[];
+  /** Map a generated offset to a 1-based line / column in the original file. */
+  toOriginalPosition: (offset: number) => { column: number; line: number } | null;
 };
+
+type Range = { end: number; start: number };
 
 const MAX_NESTING_DEPTH = 256;
 
@@ -66,7 +64,7 @@ function lineStartsOf(source: string): number[] {
   return lineStarts;
 }
 
-function hasStyledSyntax(root: PostCssRootLike): boolean {
+function hasStyledSyntax(root: AnyPostCssNode): boolean {
   const stack: AnyPostCssNode[] = [root];
   while (stack.length > 0) {
     const node = stack.pop() as AnyPostCssNode;
@@ -92,39 +90,71 @@ function isStyledComponentRoot(node: AnyPostCssNode): boolean {
   return raws['styledSyntaxIsComponent'] === true || raws['isRuleLike'] === true;
 }
 
-/**
- * Serialize a PostCSS AST to CSS text while recording, for every generated
- * character, the offset it came from in the original source. Masking happens
- * before serialization, so the generated CSS stays parseable and offsets stay
- * meaningful.
- */
-class CssSerializer {
-  private readonly lineStarts: number[];
-  private readonly origins: number[] = [];
-  private readonly parts: string[] = [];
-  private readonly preprocessor: boolean;
+/** Root nodes that carry CSS text; embedded style blocks are flattened. */
+function collectRoots(node: AnyPostCssNode, roots: Root[]): void {
+  if (node.type !== 'root' && node.type !== 'document') {
+    return;
+  }
+  const children = node.nodes;
+  const nested = children.filter((child) => {
+    const type = (child as AnyPostCssNode).type;
+    return type === 'root' || type === 'document';
+  });
+  const other = children.filter((child) => {
+    const type = (child as AnyPostCssNode).type;
+    return type !== 'root' && type !== 'document' && type !== 'comment';
+  });
+  if (nested.length > 0 && other.length === 0) {
+    for (const child of nested) {
+      collectRoots(child, roots);
+    }
+  } else if (node.type === 'root') {
+    roots.push(node);
+  }
+}
 
-  constructor(
-    private readonly source: string,
-    options: AdaptPostCssOptions,
-  ) {
+function mergeRanges(ranges: Range[]): Range[] {
+  const sorted = ranges.filter((range) => range.end > range.start).sort((a, b) => a.start - b.start);
+  const merged: Range[] = [];
+  for (const range of sorted) {
+    const last = merged.at(-1);
+    if (last != null && range.start <= last.end) {
+      last.end = Math.max(last.end, range.end);
+    } else {
+      merged.push({ ...range });
+    }
+  }
+  return merged;
+}
+
+/**
+ * Edits the original source into CSS with magic-string. Everything that stays
+ * in the output keeps its original characters, so the generated source map is
+ * exact for the text that is actually analysed.
+ */
+class CssSourceMapEditor {
+  private readonly lineStarts: number[];
+  private readonly magic: MagicString;
+  private readonly preprocessor: boolean;
+  private readonly root: PostCssRootLike;
+  private readonly source: string;
+
+  constructor(source: string, root: PostCssRootLike, options: AdaptPostCssOptions) {
+    this.source = source;
+    this.root = root;
+    this.magic = new MagicString(source);
     this.lineStarts = lineStartsOf(source);
     this.preprocessor = options.preprocessor ?? false;
   }
 
   get code(): string {
-    return this.parts.join('');
+    return this.magic.toString();
   }
 
-  get map(): number[] {
-    return this.origins;
-  }
-
-  private emit(text: string, origin: (index: number) => number): void {
-    for (let index = 0; index < text.length; index += 1) {
-      this.parts.push(text[index] as string);
-      this.origins.push(origin(index));
-    }
+  generateMap(sourceName: string): TraceMap {
+    const raw = this.magic.generateMap({ hires: true, includeContent: true, source: sourceName });
+    // MagicString's SourceMap has an optional `file`; TraceMap requires string | null.
+    return new TraceMap(raw as never);
   }
 
   private offsetOf(position: Position | undefined): number {
@@ -139,17 +169,94 @@ class CssSerializer {
   }
 
   private startOf(node: AnyPostCssNode): number {
-    return this.offsetOf(node.source?.start);
+    if (node.source?.start != null) {
+      return this.offsetOf(node.source.start);
+    }
+    // Synthetic roots may only carry positions on their children.
+    if ('nodes' in node) {
+      const first = node.nodes?.[0];
+      if (first != null) {
+        return this.startOf(first);
+      }
+    }
+    return 0;
   }
 
   private endOf(node: AnyPostCssNode): number {
     const start = this.startOf(node);
     const end = this.offsetOf(node.source?.end);
-    return Math.max(start, end);
+    if (end > start) {
+      return end;
+    }
+    let fallback = start;
+    if ('nodes' in node) {
+      for (const child of node.nodes ?? []) {
+        fallback = Math.max(fallback, this.endOf(child));
+      }
+    }
+    return fallback;
   }
 
-  serialize(root: PostCssRootLike): void {
-    this.visit(root, 0, false);
+  private mask(start: number, end: number, placeholder = ''): void {
+    if (end <= start) {
+      return;
+    }
+    const text = this.source.slice(start, end);
+    const masked = maskPreprocessorSyntax(text);
+    // Overwrite only the changed runs: untouched characters keep their exact
+    // mapping, which is what makes positions after an interpolation correct.
+    for (let index = 0; index < text.length;) {
+      if (masked[index] === text[index]) {
+        index += 1;
+        continue;
+      }
+      const runStart = index;
+      while (index < text.length && masked[index] !== text[index]) {
+        index += 1;
+      }
+      this.magic.overwrite(start + runStart, start + index, masked.slice(runStart, index));
+    }
+    if (placeholder !== '' && masked.trim() === '') {
+      this.magic.appendLeft(start, placeholder);
+    }
+  }
+
+  private drop(start: number, end: number): void {
+    if (end > start) {
+      this.magic.remove(start, end);
+    }
+  }
+
+  private objectRanges(): Range[] {
+    if (this.root.type === 'document') {
+      return [{ end: this.source.length, start: 0 }];
+    }
+    const raws = (this.root as { raws?: Record<string, unknown> }).raws ?? {};
+    const ranges: Range[] = [];
+    const start = this.startOf(this.root);
+    if (typeof raws['codeBefore'] === 'string') {
+      ranges.push({ end: start, start: start - raws['codeBefore'].length });
+    }
+    if (typeof raws['codeAfter'] === 'string') {
+      const end =
+        typeof raws['styledSyntaxRangeEnd'] === 'number' ? raws['styledSyntaxRangeEnd'] : this.endOf(this.root);
+      ranges.push({ end: this.source.length, start: end });
+    }
+    return ranges;
+  }
+
+  private visitRoot(root: Root): void {
+    const start = this.startOf(root);
+    const end = this.endOf(root);
+    const children = root.nodes;
+    const wrap = isStyledComponentRoot(root) || children.some((child) => child.type === 'decl');
+    if (wrap) {
+      this.magic.appendLeft(start, '*{');
+      this.magic.appendLeft(end, '}');
+    }
+    for (const child of children) {
+      this.visit(child, 0, wrap);
+    }
   }
 
   private visit(node: AnyPostCssNode, depth: number, insideRule: boolean): void {
@@ -163,14 +270,11 @@ class CssSerializer {
         this.visitDeclaration(node);
         break;
       }
-      case 'document': {
+      case 'document':
+      case 'root': {
         for (const child of node.nodes) {
           this.visit(child, depth, insideRule);
         }
-        break;
-      }
-      case 'root': {
-        this.visitRoot(node, depth, insideRule);
         break;
       }
       case 'rule': {
@@ -183,44 +287,26 @@ class CssSerializer {
     }
   }
 
-  private visitRoot(node: Root, depth: number, insideRule: boolean): void {
+  private visitRule(node: ChildNode & { type: 'rule' }, depth: number): void {
     const start = this.startOf(node);
     const end = this.endOf(node);
-    const children = node.nodes;
-    // A styled template (or any root with bare declarations) is only valid
-    // CSS once it is wrapped in a rule.
-    const needsWrapper =
-      !insideRule && (isStyledComponentRoot(node) || children.some((child) => child.type === 'decl'));
+    const selectorEnd = start + node.selector.length;
+    this.mask(start, selectorEnd, '*');
 
-    if (needsWrapper) {
-      this.emit('*{', () => start);
-    }
-    for (const child of children) {
-      this.visit(child, depth, insideRule || needsWrapper);
-    }
-    if (needsWrapper) {
-      this.emit('}', () => end);
+    const first = node.nodes[0];
+    if (first != null) {
+      const firstStart = this.startOf(first);
+      if (!this.source.slice(selectorEnd, firstStart).includes('{')) {
+        this.magic.appendLeft(firstStart, '{');
+        this.magic.appendLeft(end, '}');
+      }
+      for (const child of node.nodes) {
+        this.visit(child, depth + 1, true);
+      }
     }
   }
 
-  private visitRule(node: Rule, depth: number): void {
-    const start = this.startOf(node);
-    const end = this.endOf(node);
-    let selector = maskPreprocessorSyntax(node.selector);
-    if (selector.trim() === '') {
-      // Keep the block parseable when the selector is entirely interpolated.
-      selector = '*';
-    }
-
-    this.emit(selector, (index) => start + index);
-    this.emit('{', () => start + selector.length);
-    for (const child of node.nodes) {
-      this.visit(child, depth + 1, true);
-    }
-    this.emit('}', () => Math.max(start, end - 1));
-  }
-
-  private visitDeclaration(node: Declaration): void {
+  private visitDeclaration(node: ChildNode & { type: 'decl' }): void {
     const start = this.startOf(node);
     const rawProp = node.prop;
     if (
@@ -231,147 +317,104 @@ class CssSerializer {
       rawProp.includes('${') ||
       rawProp.includes('#{')
     ) {
+      this.drop(start, this.endOf(node));
       return;
     }
 
-    const prop = rawProp.startsWith('--') ? rawProp : rawProp.toLowerCase();
-    const rawValue = node.value;
     const between = typeof node.raws['between'] === 'string' ? node.raws['between'] : ': ';
-    const value = maskPreprocessorSyntax(rawValue);
     const valueStart = start + rawProp.length + between.length;
+    this.mask(valueStart, valueStart + node.value.length);
 
-    this.emit(prop, (index) => start + index);
-    this.emit(between, (index) => start + rawProp.length + index);
-    this.emit(value, (index) => valueStart + index);
-
-    if (node.important === true) {
-      const important = typeof node.raws['important'] === 'string' ? node.raws['important'] : ' !important';
-      this.emit(important, (index) => valueStart + rawValue.length + index);
+    const end = Math.max(this.endOf(node), valueStart + node.value.length);
+    if (this.source[end - 1] !== ';') {
+      this.magic.appendLeft(end, ';');
     }
-    this.emit(';', () => valueStart + rawValue.length);
   }
 
-  private visitAtRule(node: AtRule, depth: number, insideRule: boolean): void {
-    const name = node.name.toLowerCase();
-    if (name === '') {
-      return;
-    }
+  private visitAtRule(node: ChildNode & { type: 'atrule' }, depth: number, insideRule: boolean): void {
     const start = this.startOf(node);
     const end = this.endOf(node);
+    const name = node.name.toLowerCase();
 
     if (this.preprocessor) {
       const raws = node.raws as Record<string, unknown>;
       if (typeof raws['afterName'] === 'string' && raws['afterName'].includes(':')) {
-        // Less variable (`@color: red`).
+        this.drop(start, end);
         return;
       }
       if (raws['identifier'] === '.' || raws['identifier'] === '#') {
-        // Less mixin call (`.mixin(4px)`).
+        this.drop(start, end);
         return;
       }
       if (TRANSPARENT_AT_RULES.has(name)) {
         const children = node.nodes ?? [];
-        if (insideRule) {
-          for (const child of children) {
-            this.visit(child, depth, true);
-          }
-        } else {
-          // Declarations inlined at the top level must live in a rule.
-          this.emit('*{', () => start);
-          for (const child of children) {
-            this.visit(child, depth, true);
-          }
-          this.emit('}', () => end);
+        if (children.length === 0) {
+          this.drop(start, end);
+          return;
+        }
+        const first = this.startOf(children[0] as AnyPostCssNode);
+        const last = this.endOf(children[children.length - 1] as AnyPostCssNode);
+        this.drop(start, first);
+        this.drop(last, end);
+        const wrap = !insideRule;
+        if (wrap) {
+          this.magic.appendLeft(first, '*{');
+          this.magic.appendLeft(last, '}');
+        }
+        for (const child of children) {
+          this.visit(child, depth, wrap || insideRule);
         }
         return;
       }
       if (SKIPPED_AT_RULES.has(name)) {
+        this.drop(start, end);
         return;
       }
     }
 
-    const params = node.params;
-    const maskedParams = maskPreprocessorSyntax(params);
-    const paramsStart = Math.max(start + 1 + name.length, this.source.indexOf(params, start + 1 + name.length));
+    const paramsStart = Math.max(start + 1 + name.length, this.source.indexOf(node.params, start + 1 + name.length));
+    this.mask(paramsStart, paramsStart + node.params.length);
 
-    this.emit('@', () => start);
-    this.emit(name, (index) => start + 1 + index);
-    if (maskedParams !== '') {
-      this.emit(' ', () => start + 1 + name.length);
-      this.emit(maskedParams, (index) => paramsStart + index);
-    }
-
-    if (node.nodes == null) {
-      this.emit(';', () => start + 1 + name.length + params.length);
-      return;
-    }
-
-    const blockStart = paramsStart + params.length;
-    this.emit('{', () => blockStart);
-    for (const child of node.nodes) {
-      this.visit(child, depth + 1, true);
-    }
-    this.emit('}', () => Math.max(blockStart, end - 1));
-  }
-
-  /**
-   * Source regions that belong to this root but are outside its style blocks.
-   * postcss-styled-syntax keeps the JavaScript around each template in
-   * `raws.codeBefore`/`raws.codeAfter`, so object-notation styles are attached
-   * to exactly one root even when a file has many components.
-   */
-  private objectRanges(root: PostCssRootLike): Array<{ end: number; start: number }> {
-    if (root.type === 'document') {
-      return [{ end: this.source.length, start: 0 }];
-    }
-
-    // Synthetic roots passed by tests may omit `raws`.
-    const raws = (root as { raws?: Record<string, unknown> }).raws ?? {};
-    const ranges: Array<{ end: number; start: number }> = [];
-    const start = this.startOf(root);
-
-    if (typeof raws['codeBefore'] === 'string') {
-      ranges.push({ end: start, start: start - raws['codeBefore'].length });
-    }
-    if (typeof raws['codeAfter'] === 'string') {
-      const end = typeof raws['styledSyntaxRangeEnd'] === 'number' ? raws['styledSyntaxRangeEnd'] : this.endOf(root);
-      ranges.push({ end: this.source.length, start: end });
-    }
-
-    return ranges;
-  }
-
-  /** Expand object-notation styles that belong to this root as CSS. */
-  appendObjectNotation(root: PostCssRootLike): void {
-    const ranges = this.objectRanges(root);
-    if (ranges.length > 0) {
-      emitCssObjectEntries(this.source, ranges, (text, origin) => {
-        this.emit(text, origin);
-      });
+    if (node.nodes != null) {
+      const first = node.nodes[0];
+      if (first != null) {
+        const firstStart = this.startOf(first);
+        if (!this.source.slice(paramsStart + node.params.length, firstStart).includes('{')) {
+          this.magic.appendLeft(firstStart, '{');
+          this.magic.appendLeft(end, '}');
+        }
+        for (const child of node.nodes) {
+          this.visit(child, depth + 1, true);
+        }
+      }
     }
   }
-}
 
-export function mapStart(origins: number[], offset: number): number {
-  if (origins.length === 0) {
-    return 0;
-  }
-  return origins[Math.max(0, Math.min(offset, origins.length - 1))] ?? 0;
-}
+  edit(): { code: string; map: TraceMap; objectRanges: Range[]; rootRanges: Range[] } {
+    const roots: Root[] = [];
+    collectRoots(this.root, roots);
+    for (const root of roots) {
+      this.visitRoot(root);
+    }
+    const rootRanges = roots.map((root) => ({ end: this.endOf(root), start: this.startOf(root) }));
+    const objectRanges = emitCssObjectEntries(this.source, this.objectRanges(), this.magic);
 
-export function mapEnd(origins: number[], offset: number): number {
-  if (offset <= 0) {
-    return mapStart(origins, 0);
+    const kept = mergeRanges([...rootRanges, ...objectRanges]);
+    let cursor = 0;
+    for (const range of kept) {
+      this.drop(cursor, range.start);
+      cursor = Math.max(cursor, range.end);
+    }
+    this.drop(cursor, this.source.length);
+
+    return { code: this.code, map: this.generateMap('input.css'), objectRanges, rootRanges };
   }
-  const last = origins[Math.min(offset, origins.length) - 1] ?? 0;
-  return last + 1;
 }
 
 /**
- * Turn a PostCSS root/document into a masked CSS text plus its CSSTree AST,
- * with a position map back to the original file. Object-notation styles are
- * expanded to CSS here, so the shared feature extraction only ever sees a
- * CSSTree stylesheet.
+ * Turn a PostCSS root/document into a masked CSS text plus its CSSTree AST.
+ * A standard source map is generated from magic-string and exposed through
+ * `toOriginalPosition`, so diagnostics can be mapped back to the file.
  */
 export function adaptPostCssRoot(
   source: string,
@@ -379,28 +422,26 @@ export function adaptPostCssRoot(
   options: AdaptPostCssOptions = {},
 ): AdaptedPostCssDocument {
   const cssInJs = options.cssInJs === true || hasStyledSyntax(root);
-  const serializer = new CssSerializer(source, options);
+  const editor = new CssSourceMapEditor(source, root, options);
+  const { code, map } = editor.edit();
 
-  serializer.serialize(root);
-  serializer.appendObjectNotation(root);
-
-  const code = serializer.code;
-  let ast: StyleSheetLike;
-  try {
-    ast = csstree.parse(code, {
-      onParseError: () => {},
-      positions: true,
-    }) as unknown as StyleSheetLike;
-  } catch (error) {
-    throw new CompatError('INVALID_AST', `Could not parse the CSS produced from the PostCSS AST: ${String(error)}`, {
-      cause: error,
-    });
-  }
+  const ast = csstree.parse(code, { onParseError: () => {}, positions: true }) as unknown as StyleSheetLike;
+  const locator = createLocator(code);
+  const toOriginalPosition = (offset: number): { column: number; line: number } | null => {
+    const clamped = Math.max(0, Math.min(offset, code.length));
+    const target = Math.min(clamped, Math.max(0, code.length - 1));
+    const position = locator.toPosition(target);
+    const original = originalPositionFor(map, { column: position.column, line: position.line });
+    if (original.line == null) {
+      return null;
+    }
+    return { column: original.column + (clamped > target ? 1 : 0) + 1, line: original.line };
+  };
 
   return {
     ast,
     code,
-    origins: serializer.map,
     suppressedFeatureIds: cssInJs || options.preprocessor === true ? ['selectors.nesting'] : [],
+    toOriginalPosition,
   };
 }

@@ -1,8 +1,8 @@
-import { CompatError, createLocator, lint, messages, validateOptions } from '@3846masa/css-browser-compat';
+import { CompatError, lint, messages, validateOptions } from '@3846masa/css-browser-compat';
 import stylelint from 'stylelint';
 import type { Rule, RuleMeta } from 'stylelint';
 
-import { adaptPostCssRoot, mapEnd, mapStart } from './postcss_adapter';
+import { adaptPostCssRoot } from './postcss_adapter';
 
 export const ruleName = 'plugin/browser-compat';
 
@@ -58,19 +58,19 @@ const rule: Rule<boolean> = (enabled, passedOptions) => {
         suppressedFeatureIds: adapted.suppressedFeatureIds,
       });
 
-      const locator = createLocator(code);
       for (const diagnostic of diagnostics) {
-        const startOffset = mapStart(adapted.origins, diagnostic.start);
-        const endOffset = Math.max(startOffset, mapEnd(adapted.origins, diagnostic.end));
-        const start = locator.toPosition(startOffset);
-        const end = locator.toPosition(endOffset);
+        const start = adapted.toOriginalPosition(diagnostic.start);
+        const end = adapted.toOriginalPosition(diagnostic.end);
+        if (start == null || end == null) {
+          continue;
+        }
         stylelint.utils.report({
-          end: { column: end.column + 1, line: end.line },
+          end,
           message: diagnostic.message,
           node: postcssRoot,
           result: postcssResult,
           ruleName,
-          start: { column: start.column + 1, line: start.line },
+          start,
         });
       }
     } catch (error) {

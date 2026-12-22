@@ -1,13 +1,13 @@
+import { parse } from '@babel/parser';
+import type { ArrayExpression, Expression, Node, ObjectExpression, TemplateLiteral } from '@babel/types';
+import type MagicString from 'magic-string';
+
 /**
  * CSS-in-JS / preprocessor text helpers.
  *
  * Everything here is offset preserving: masking replaces text with same-length
  * text so a generated CSS string can always be mapped back to the source.
  */
-
-function isSpace(character: string | undefined): boolean {
-  return character === ' ' || character === '\t' || character === '\n' || character === '\r' || character === '\f';
-}
 
 /** Index just after the string that starts at `index`. */
 function skipString(source: string, index: number): number {
@@ -201,162 +201,85 @@ export function maskPreprocessorSyntax(text: string): string {
   return parts.join('');
 }
 
-/**
- * Blank strings, template contents and comments while keeping offsets and all
- * structural characters of the code itself.
- */
-function maskNonCode(source: string): string {
-  return source
-    .replaceAll(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (match) => match.replaceAll(/[^\n\r]/g, ' '))
-    .replaceAll(/'(?:\\[\s\S]|[^'\\\n])*'|"(?:\\[\s\S]|[^"\\\n])*"|`(?:\\[\s\S]|[^`\\])*`/g, (match) => {
-      const quote = match[0] ?? '';
-      const last = match.length > 1 ? (match.at(-1) ?? '') : '';
-      return quote + match.slice(1, match.length > 1 ? -1 : 1).replaceAll(/[^\n\r]/g, ' ') + last;
-    });
+export type Range = { end: number; start: number };
+
+const MAX_OBJECT_DEPTH = 256;
+
+function isNode(value: unknown): value is Node {
+  return value != null && typeof value === 'object' && typeof (value as { type?: unknown }).type === 'string';
 }
 
-export type CssObjectEmitter = (text: string, origin: (index: number) => number) => void;
-
-function findBalanced(masked: string, openIndex: number): number | null {
-  const open = masked[openIndex];
-  if (open !== '{' && open !== '(' && open !== '[' && open !== '<') {
-    return null;
-  }
-  const close = open === '{' ? '}' : open === '(' ? ')' : open === '[' ? ']' : '>';
-  let depth = 0;
-  for (let index = openIndex; index < masked.length; index += 1) {
-    const character = masked[index];
-    if (character === open) {
-      depth += 1;
-    } else if (character === close && !(open === '<' && masked[index - 1] === '=')) {
-      depth -= 1;
-      if (depth === 0) return index;
-    }
-  }
-  return null;
-}
-
-function skipSpaces(source: string, index: number): number {
-  let cursor = index;
-  while (cursor < source.length && isSpace(source[cursor])) cursor += 1;
-  return cursor;
-}
-
-function readIdentifier(masked: string, index: number): number {
-  let cursor = index;
-  while (cursor < masked.length && /[\w$]/.test(masked[cursor] as string)) cursor += 1;
-  return cursor;
-}
-
-/** Find the `{` of the style object passed to a `styled`/`css` call. */
-function findObjectStart(masked: string, index: number, kind: 'css' | 'styled'): number | null {
-  let cursor = index;
-  let member = '';
-  for (;;) {
-    cursor = skipSpaces(masked, cursor);
-    const character = masked[cursor];
-    if (character === '<') {
-      const close = findBalanced(masked, cursor);
-      if (close == null) return null;
-      cursor = close + 1;
-      continue;
-    }
-    if (kind === 'styled' && character === '.') {
-      const start = cursor + 1;
-      cursor = readIdentifier(masked, start);
-      member = masked.slice(start, cursor);
-      continue;
-    }
-    if (character === '(') {
-      const close = findBalanced(masked, cursor);
-      if (close == null) return null;
-      const argument = skipSpaces(masked, cursor + 1);
-      if (masked[argument] === '{' && member !== 'attrs' && member !== 'withConfig') return argument;
-      member = '';
-      cursor = close + 1;
-      continue;
-    }
-    if (kind === 'css' && character === '=') {
-      cursor = skipSpaces(masked, cursor + 1);
-      if (masked[cursor] !== '{') return null;
-      const inner = skipSpaces(masked, cursor + 1);
-      return masked[inner] === '{' ? inner : cursor;
-    }
+function parseSource(code: string): Node | null {
+  try {
+    return parse(code, { errorRecovery: true, plugins: ['jsx', 'typescript'], sourceType: 'module' });
+  } catch {
     return null;
   }
 }
 
-function splitTopLevel(masked: string, start: number, end: number): Array<{ end: number; start: number }> {
-  const segments: Array<{ end: number; start: number }> = [];
-  let depth = 0;
-  let segmentStart = start;
-  for (let index = start; index < end; index += 1) {
-    const character = masked[index];
-    if (character === '{' || character === '[' || character === '(') depth += 1;
-    else if (character === '}' || character === ']' || character === ')') depth -= 1;
-    else if (character === ',' && depth === 0) {
-      segments.push({ end: index, start: segmentStart });
-      segmentStart = index + 1;
+function walk(node: Node, parent: Node | null, visit: (node: Node, parent: Node | null) => void): void {
+  visit(node, parent);
+  const record = node as unknown as Record<string, unknown>;
+  for (const [key, value] of Object.entries(record)) {
+    if (key === 'loc' || key === 'start' || key === 'end' || key === 'range' || key === 'errors') continue;
+    if (Array.isArray(value)) {
+      for (const child of value) {
+        if (isNode(child)) walk(child, node, visit);
+      }
+    } else if (isNode(value)) {
+      walk(value, node, visit);
     }
   }
-  segments.push({ end, start: segmentStart });
-  return segments;
 }
 
-function trimRange(masked: string, start: number, end: number): { end: number; start: number } {
-  let from = start;
-  let to = end;
-  while (from < to && isSpace(masked[from])) from += 1;
-  while (to > from && isSpace(masked[to - 1])) to -= 1;
-  return { end: to, start: from };
+function callName(expression: Node | null | undefined): string | null {
+  if (expression == null) return null;
+  const record = expression as unknown as { callee?: Node; expression?: Node; name?: string; object?: Node };
+  switch (expression.type) {
+    case 'CallExpression': {
+      return callName(record.callee);
+    }
+    case 'Identifier': {
+      return record.name ?? null;
+    }
+    case 'MemberExpression': {
+      return callName(record.object);
+    }
+    case 'ParenthesizedExpression':
+    case 'TSAsExpression':
+    case 'TSNonNullExpression':
+    case 'TSTypeAssertion': {
+      return callName(record.expression);
+    }
+    default: {
+      return null;
+    }
+  }
 }
 
-function findTopLevelColon(masked: string, start: number, end: number): number | null {
-  let depth = 0;
-  for (let index = start; index < end; index += 1) {
-    const character = masked[index];
-    if (character === '{' || character === '[' || character === '(') depth += 1;
-    else if (character === '}' || character === ']' || character === ')') depth -= 1;
-    else if (character === ':' && depth === 0) return index;
-  }
-  return null;
-}
+type KeyInfo = { end: number; start: number; text: string };
 
-type ParsedKey = { end: number; start: number; text: string };
-type ParsedValue = { end: number; start: number; text: string };
-
-function parseKey(code: string, start: number, end: number): ParsedKey | null {
-  const first = code[start];
-  if (first == null || code.startsWith('...', start) || first === '[') return null;
-  if (first === '"' || first === "'") {
-    const close = skipString(code, start);
-    return close > end + 1 ? null : { end: close - 1, start: start + 1, text: code.slice(start + 1, close - 1) };
+function keyInfo(key: Node): KeyInfo | null {
+  const start = key.start ?? 0;
+  const end = key.end ?? 0;
+  switch (key.type) {
+    case 'Identifier': {
+      return { end, start, text: key.name };
+    }
+    case 'NumericLiteral': {
+      return { end, start, text: String(key.value) };
+    }
+    case 'StringLiteral': {
+      return { end: end - 1, start: start + 1, text: key.value };
+    }
+    case 'TemplateLiteral': {
+      if (key.expressions.length > 0) return null;
+      return { end: end - 1, start: start + 1, text: key.quasis[0]?.value.cooked ?? '' };
+    }
+    default: {
+      return null;
+    }
   }
-  if (first === '`') {
-    const close = skipTemplate(code, start);
-    return { end: close - 1, start: start + 1, text: maskInterpolations(code.slice(start + 1, close - 1)) };
-  }
-  const text = code.slice(start, end).trim();
-  if (!/^[A-Za-z_$-][\w$-]*$/.test(text) && !/^\d+%?$/.test(text)) return null;
-  return { end: start + text.length, start, text };
-}
-
-function parseScalar(code: string, start: number, end: number): ParsedValue | null {
-  const first = code[start];
-  if (first == null) return null;
-  if (first === '"' || first === "'") {
-    const close = skipString(code, start);
-    if (close > end + 1 || skipSpaces(code, close) < end) return null;
-    return { end: close - 1, start: start + 1, text: code.slice(start + 1, close - 1) };
-  }
-  if (first === '`') {
-    const close = skipTemplate(code, start);
-    if (skipSpaces(code, close) < end) return null;
-    return { end: close - 1, start: start + 1, text: maskInterpolations(code.slice(start + 1, close - 1)) };
-  }
-  const number = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?/i.exec(code.slice(start, end));
-  if (number == null || skipSpaces(code, start + number[0].length) < end) return null;
-  return { end: start + number[0].length, start, text: number[0] };
 }
 
 function toCssProperty(key: string): string {
@@ -365,151 +288,184 @@ function toCssProperty(key: string): string {
   return /^ms[A-Z]/.test(key) ? `-${kebab}` : kebab;
 }
 
-function emitDeclaration(emit: CssObjectEmitter, key: ParsedKey, value: ParsedValue): void {
-  const keyLength = Math.max(1, key.end - key.start);
-  emit(toCssProperty(key.text), (index) => key.start + Math.min(index, keyLength - 1));
-  emit(': ', () => key.end);
-
-  const important = /!important\s*$/i.exec(value.text);
-  const text = important == null ? value.text : value.text.slice(0, important.index).trimEnd();
-  emit(text, (index) => value.start + index);
-  if (important != null) emit(' !important', (index) => value.start + important.index + index);
-  emit(';', () => value.end);
+function isQuote(character: string | undefined): boolean {
+  return character === '"' || character === "'" || character === '`';
 }
 
-function emitEntry({
-  code,
-  emit,
-  key,
-  masked,
-  valueEnd,
-  valueStart,
-}: {
-  code: string;
-  emit: CssObjectEmitter;
-  key: ParsedKey;
-  masked: string;
-  valueEnd: number;
-  valueStart: number;
-}): void {
-  const first = code[valueStart];
-  if (first === '{') {
-    const close = findBalanced(masked, valueStart);
-    if (close == null || close > valueEnd) return;
-    if (key.text.startsWith('@')) {
-      const name = /^[\w-]+/.exec(key.text.slice(1))?.[0] ?? '';
-      if (name === '') return;
-      const rawParams = key.text.slice(name.length + 1);
-      const leading = rawParams.length - rawParams.trimStart().length;
-      const params = rawParams.trim();
-      const paramsStart = key.start + 1 + name.length + leading;
-      emit('@', () => key.start);
-      emit(name.toLowerCase(), (index) => key.start + 1 + index);
-      if (params !== '') {
-        emit(' ', () => paramsStart - 1);
-        emit(maskInterpolations(params), (index) => paramsStart + index);
+function removeQuotes(magic: MagicString, source: string, key: KeyInfo): void {
+  if (isQuote(source[key.start - 1])) magic.remove(key.start - 1, key.start);
+  if (isQuote(source[key.end])) magic.remove(key.end, key.end + 1);
+}
+
+function removeCommaAfter(magic: MagicString, source: string, index: number): void {
+  let cursor = index;
+  while (cursor < source.length && /\s/.test(source[cursor] as string)) cursor += 1;
+  if (source[cursor] === ',') magic.remove(cursor, cursor + 1);
+}
+
+function removeProperty(magic: MagicString, source: string, property: Node): void {
+  removeCommaAfter(magic, source, property.end ?? 0);
+  magic.remove(property.start ?? 0, property.end ?? 0);
+}
+
+function keepPropertyName(magic: MagicString, source: string, key: KeyInfo): void {
+  if (/^[A-Z]/.test(key.text) || /^ms[A-Z]/.test(key.text)) magic.appendLeft(key.start, '-');
+  for (let index = 1; index < key.text.length; index += 1) {
+    if (/[A-Z]/.test(key.text[index] as string)) magic.appendLeft(key.start + index, '-');
+  }
+  removeQuotes(magic, source, key);
+}
+
+function maskTemplateExpressions(magic: MagicString, source: string, template: TemplateLiteral): void {
+  for (const [index, expression] of template.expressions.entries()) {
+    const quasi = template.quasis[index];
+    const next = template.quasis[index + 1];
+    if (quasi == null || next == null) continue;
+    const start = quasi.end ?? 0;
+    const end = next.start ?? start;
+    const literal =
+      expression.type === 'StringLiteral'
+        ? expression.value
+        : expression.type === 'NumericLiteral'
+          ? String(expression.value)
+          : expression.type === 'TemplateLiteral' && expression.expressions.length === 0
+            ? (expression.quasis[0]?.value.cooked ?? null)
+            : null;
+    magic.overwrite(start, end, fillPlaceholder(literal ?? '', end - start, source.slice(start, end)));
+  }
+}
+
+function emitValue(magic: MagicString, source: string, value: Expression): number {
+  const start = value.start ?? 0;
+  const end = value.end ?? start;
+  if (value.type === 'StringLiteral') {
+    magic.remove(start, start + 1);
+    magic.remove(end - 1, end);
+  } else if (value.type === 'TemplateLiteral') {
+    maskTemplateExpressions(magic, source, value);
+    magic.remove(start, start + 1);
+    magic.remove(end - 1, end);
+  }
+  magic.appendLeft(end, ';');
+  return end;
+}
+
+function emitArray(magic: MagicString, source: string, key: KeyInfo, array: ArrayExpression): void {
+  const start = array.start ?? 0;
+  const end = array.end ?? start;
+  magic.remove(start, start + 1);
+  magic.remove(end - 1, end);
+
+  let emitted = 0;
+  for (const element of array.elements) {
+    if (element == null || element.type === 'SpreadElement') {
+      if (element != null) {
+        removeCommaAfter(magic, source, element.end ?? 0);
+        magic.remove(element.start ?? 0, element.end ?? 0);
       }
-      emit('{', () => key.end);
-      emitObjectEntries({ close, code, emit, masked, open: valueStart });
-      emit('}', () => key.end);
+      continue;
+    }
+    if (element.type !== 'StringLiteral' && element.type !== 'NumericLiteral' && element.type !== 'TemplateLiteral') {
+      removeCommaAfter(magic, source, element.end ?? 0);
+      magic.remove(element.start ?? 0, element.end ?? 0);
+      continue;
+    }
+    if (emitted > 0) magic.appendLeft(element.start ?? 0, `${toCssProperty(key.text)}: `);
+    emitted += 1;
+    const elementEnd = emitValue(magic, source, element);
+    removeCommaAfter(magic, source, elementEnd);
+  }
+}
+
+function emitObject(magic: MagicString, source: string, object: ObjectExpression, topLevel: boolean, depth = 0): void {
+  if (depth > MAX_OBJECT_DEPTH) {
+    throw new RangeError(`The CSS-in-JS object is nested more than ${String(MAX_OBJECT_DEPTH)} levels deep.`);
+  }
+  if (topLevel) magic.appendLeft(object.start ?? 0, '*');
+
+  for (const property of object.properties) {
+    if (property.type !== 'ObjectProperty' || property.computed) {
+      removeProperty(magic, source, property);
+      continue;
+    }
+    const key = keyInfo(property.key);
+    const value = property.value as Expression;
+    if (key == null) {
+      removeProperty(magic, source, property);
+      continue;
+    }
+
+    if (value.type === 'ObjectExpression') {
+      removeQuotes(magic, source, key);
+      magic.remove(key.end + (isQuote(source[key.end]) ? 1 : 0), value.start ?? key.end);
+      if (!key.text.startsWith('@') && /^[>+~]/.test(key.text.trim())) magic.appendLeft(key.start, '& ');
+      emitObject(magic, source, value, false, depth + 1);
+      removeCommaAfter(magic, source, value.end ?? 0);
+      continue;
+    }
+
+    if (value.type === 'ArrayExpression') {
+      keepPropertyName(magic, source, key);
+      emitArray(magic, source, key, value);
+      removeCommaAfter(magic, source, value.end ?? 0);
+      continue;
+    }
+
+    if (value.type === 'StringLiteral' || value.type === 'NumericLiteral' || value.type === 'TemplateLiteral') {
+      keepPropertyName(magic, source, key);
+      const end = emitValue(magic, source, value);
+      removeCommaAfter(magic, source, end);
+      continue;
+    }
+
+    removeProperty(magic, source, property);
+  }
+}
+
+/**
+ * Turn CSS objects (`styled.div({...})`, `css({...})`) into CSS by editing the
+ * source in place. Returns the call ranges that were converted, so the caller
+ * keeps them when it removes the surrounding JavaScript.
+ */
+export function emitCssObjectEntries(source: string, ranges: Range[], magic: MagicString): Range[] {
+  const ast = parseSource(source);
+  if (ast == null) return [];
+
+  const kept: Range[] = [];
+  const processed: Range[] = [];
+  const handle = (object: ObjectExpression, wrapperStart: number, wrapperEnd: number): void => {
+    const start = object.start ?? 0;
+    if (processed.some((range) => start >= range.start && start < range.end)) return;
+    if (!ranges.some((range) => start >= range.start && start < range.end)) return;
+    processed.push({ end: object.end ?? start, start });
+    magic.remove(wrapperStart, start);
+    magic.remove(object.end ?? 0, wrapperEnd);
+    kept.push({ end: wrapperEnd, start: wrapperStart });
+    emitObject(magic, source, object, true);
+  };
+
+  walk(ast, null, (node, parent) => {
+    if (node.type === 'CallExpression') {
+      const name = callName(node.callee);
+      if (name !== 'styled' && name !== 'css') return;
+      if (parent?.type === 'CallExpression' && parent.callee === node) return;
+      const first = node.arguments[0];
+      if (first?.type !== 'ObjectExpression') return;
+      handle(first, node.start ?? 0, node.end ?? 0);
       return;
     }
 
-    const selector = key.text;
-    if (/^[>+~]/.test(selector.trim())) emit('& ', () => key.start);
-    emit(selector, (index) => key.start + index);
-    emit('{', () => key.end);
-    emitObjectEntries({ close, code, emit, masked, open: valueStart });
-    emit('}', () => key.end);
-    return;
-  }
-
-  if (first === '[') {
-    const close = findBalanced(masked, valueStart);
-    if (close == null) return;
-    for (const element of splitTopLevel(masked, valueStart + 1, close)) {
-      const range = trimRange(masked, element.start, element.end);
-      const value = range.start < range.end ? parseScalar(code, range.start, range.end) : null;
-      if (value != null) emitDeclaration(emit, key, value);
+    if (node.type === 'JSXAttribute') {
+      const record = node as unknown as { name?: Node; value?: Node };
+      const name = record.name;
+      if (name?.type !== 'JSXIdentifier' || name.name !== 'css') return;
+      const value = record.value;
+      if (value?.type !== 'JSXExpressionContainer') return;
+      const expression = (value as unknown as { expression?: Node }).expression;
+      if (expression?.type !== 'ObjectExpression') return;
+      handle(expression, node.start ?? 0, node.end ?? 0);
     }
-    return;
-  }
+  });
 
-  const value = parseScalar(code, valueStart, valueEnd);
-  if (value != null) emitDeclaration(emit, key, value);
-}
-
-function emitObjectEntries({
-  close,
-  code,
-  emit,
-  masked,
-  open,
-}: {
-  close: number;
-  code: string;
-  emit: CssObjectEmitter;
-  masked: string;
-  open: number;
-}): void {
-  for (const segment of splitTopLevel(masked, open + 1, close)) {
-    const range = trimRange(masked, segment.start, segment.end);
-    const colon = range.start < range.end ? findTopLevelColon(masked, range.start, range.end) : null;
-    if (colon == null) continue;
-    const keyRange = trimRange(masked, range.start, colon);
-    const valueRange = trimRange(masked, colon + 1, range.end);
-    if (keyRange.start >= keyRange.end || valueRange.start >= valueRange.end) continue;
-    const key = parseKey(code, keyRange.start, keyRange.end);
-    if (key != null) emitEntry({ code, emit, key, masked, valueEnd: valueRange.end, valueStart: valueRange.start });
-  }
-}
-
-const maskedCodeCache = new Map<string, string>();
-
-function maskedCodeOf(code: string): string {
-  const cached = maskedCodeCache.get(code);
-  if (cached != null) return cached;
-  const masked = maskNonCode(code);
-  if (maskedCodeCache.size >= 10) {
-    const oldest = maskedCodeCache.keys().next();
-    if (!oldest.done) maskedCodeCache.delete(oldest.value);
-  }
-  maskedCodeCache.set(code, masked);
-  return masked;
-}
-
-/** Emit object-notation CSS for objects that start inside one of `ranges`. */
-export function emitCssObjectEntries(
-  source: string,
-  ranges: Array<{ end: number; start: number }>,
-  emit: CssObjectEmitter,
-): void {
-  const masked = maskedCodeOf(source);
-  let coveredUntil = 0;
-  for (const match of masked.matchAll(/\b(?:styled|css)\b/g)) {
-    const index = match.index;
-    if (index < coveredUntil || (index > 0 && /[.$]/.test(source[index - 1] as string))) continue;
-    const open = findObjectStart(masked, index + match[0].length, match[0] === 'styled' ? 'styled' : 'css');
-    if (open == null || !ranges.some((range) => open >= range.start && open < range.end)) continue;
-    const close = findBalanced(masked, open);
-    if (close == null) continue;
-    coveredUntil = close + 1;
-
-    // Buffer the object so an object without literal entries emits nothing.
-    const parts: Array<{ origin: (index: number) => number; text: string }> = [];
-    emitObjectEntries({
-      close,
-      code: source,
-      emit: (text, origin) => parts.push({ origin, text }),
-      masked,
-      open,
-    });
-    if (parts.length === 0) continue;
-
-    emit('*{', () => open);
-    for (const part of parts) {
-      emit(part.text, part.origin);
-    }
-    emit('}', () => close + 1);
-  }
+  return kept;
 }

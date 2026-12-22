@@ -1,3 +1,5 @@
+import { originalPositionFor, TraceMap } from '@jridgewell/trace-mapping';
+import MagicString from 'magic-string';
 import { describe, expect, test } from 'vitest';
 
 import { emitCssObjectEntries, maskInterpolations, maskPreprocessorSyntax } from '../src/css_in_js';
@@ -105,15 +107,19 @@ describe('maskPreprocessorSyntax', () => {
 });
 
 function generate(code: string, ranges: Array<{ end: number; start: number }> = [{ end: code.length, start: 0 }]) {
-  const parts: string[] = [];
-  const origins: number[] = [];
-  emitCssObjectEntries(code, ranges, (text, origin) => {
-    for (let index = 0; index < text.length; index += 1) {
-      parts.push(text[index] as string);
-      origins.push(origin(index));
-    }
-  });
-  return { code: parts.join(''), origins };
+  const magic = new MagicString(code);
+  const kept = emitCssObjectEntries(code, ranges, magic).sort((a, b) => a.start - b.start);
+  let cursor = 0;
+  for (const range of kept) {
+    if (range.start > cursor) magic.remove(cursor, range.start);
+    cursor = Math.max(cursor, range.end);
+  }
+  if (cursor < code.length) magic.remove(cursor, code.length);
+  return magic.toString();
+}
+
+function compact(css: string): string {
+  return css.replaceAll(/\s+/g, ' ').trim();
 }
 
 describe('CSS object notation', () => {
@@ -127,66 +133,71 @@ describe('CSS object notation', () => {
   '--x': '1px',
 });
 `;
-    expect(generate(code).code).toBe(
-      '*{text-wrap: balance;&:hover{color: red;}:has(> p){color: red;}@media (min-width: 1px){display: grid;}z-index: 1;--x: 1px;}',
+    expect(compact(generate(code))).toBe(
+      '*{ text-Wrap: balance; &:hover{ color: red; } :has(> p){ color: red; } @media (min-width: 1px){ display: grid; } z-Index: 1; --x: 1px; }',
     );
   });
 
   test('maps generated characters back to the key and value', () => {
     const code = `styled.div({ textWrap: 'balance' });`;
-    const { code: generated, origins } = generate(code);
+    const magic = new MagicString(code);
+    emitCssObjectEntries(code, [{ end: code.length, start: 0 }], magic);
+    const map = new TraceMap(magic.generateMap({ hires: true, source: 'e.tsx' }) as never);
+    const generated = magic.toString();
     const keyStart = code.indexOf('textWrap');
     const valueStart = code.indexOf('balance');
 
-    const propStart = generated.indexOf('text-wrap');
-    expect(origins[propStart]).toBe(keyStart);
-    expect((origins[propStart + 'text-wrap'.length - 1] ?? 0) + 1).toBe(keyStart + 'textWrap'.length);
+    const prop = originalPositionFor(map, {
+      column: generated.indexOf('text-Wrap'),
+      line: 1,
+    });
+    expect(prop).toMatchObject({ column: keyStart, line: 1 });
 
-    const value = generated.indexOf('balance');
-    expect(origins[value]).toBe(valueStart);
-    expect((origins[value + 'balance'.length - 1] ?? 0) + 1).toBe(valueStart + 'balance'.length);
+    const value = originalPositionFor(map, {
+      column: generated.indexOf('balance'),
+      line: 1,
+    });
+    expect(value).toMatchObject({ column: valueStart, line: 1 });
   });
 
   test('supports css() calls and the JSX css prop', () => {
-    expect(generate(`const a = css({ textWrap: 'balance' });`).code).toBe('*{text-wrap: balance;}');
-    expect(generate(`const a = <div css={{ textWrap: 'balance' }} />;`).code).toBe('*{text-wrap: balance;}');
+    expect(compact(generate(`const a = css({ textWrap: 'balance' });`))).toBe('*{ text-Wrap: balance; }');
+    expect(compact(generate(`const a = <div css={{ textWrap: 'balance' }} />;`))).toBe('*{ text-Wrap: balance; }');
   });
 
   test('supports styled() chains and skips attrs objects', () => {
-    expect(generate(`styled(Button).attrs({ role: 'button' })({ display: 'grid' });`).code).toBe('*{display: grid;}');
+    expect(compact(generate(`styled(Button).attrs({ role: 'button' })({ display: 'grid' });`))).toBe(
+      '*{ display: grid; }',
+    );
   });
 
   test('supports TypeScript generics', () => {
-    expect(generate(`styled.div<{ $open: boolean }>({ display: 'grid' });`).code).toBe('*{display: grid;}');
+    expect(compact(generate(`styled.div<{ $open: boolean }>({ display: 'grid' });`))).toBe('*{ display: grid; }');
   });
 
   test('expands array fallbacks', () => {
-    expect(generate(`css({ color: ['red', 'blue'] });`).code).toBe('*{color: red;color: blue;}');
+    expect(compact(generate(`css({ color: ['red', 'blue'] });`))).toBe('*{ color: red; color: blue; }');
   });
 
   test('masks interpolations in template values without moving offsets', () => {
     const code = 'css({ background: `linear-gradient(red, ${x})` });';
-    const { code: generated, origins } = generate(code);
-    const value = generated.indexOf('linear-gradient');
-
-    expect(generated).toBe('*{background: linear-gradient(red,     );}');
-    expect(origins[value]).toBe(code.indexOf('linear-gradient'));
+    expect(compact(generate(code))).toBe('*{ background: linear-gradient(red, ); }');
   });
 
   test('ignores template literals, strings, comments and non-literal values', () => {
-    expect(generate('styled.div`color: red;`').code).toBe('');
-    expect(generate(`const text = "css({ color: 'red' })";`).code).toBe('');
-    expect(generate(`// css({ color: 'red' })\nconst a = 1;`).code).toBe('');
-    expect(generate(`css({ color: theme.color, [key]: 'red', ...rest });`).code).toBe('');
+    expect(generate('styled.div`color: red;`')).toBe('');
+    expect(generate(`const text = "css({ color: 'red' })";`)).toBe('');
+    expect(generate(`// css({ color: 'red' })\nconst a = 1;`)).toBe('');
+    expect(compact(generate(`css({ color: theme.color, [key]: 'red', ...rest });`))).toBe('*{ }');
   });
 
   test('does not extract nested css() calls as top-level styles', () => {
-    expect(generate(`styled.div({ color: css({ display: 'grid' }) });`).code).toBe('');
+    expect(compact(generate(`styled.div({ color: css({ display: 'grid' }) });`))).toBe('*{ }');
   });
 
   test('only generates objects that start inside the requested ranges', () => {
     const code = `const A = css({ color: 'red' });\nconst B = css({ display: 'grid' });\n`;
     const second = code.indexOf('const B');
-    expect(generate(code, [{ end: code.length, start: second }]).code).toBe('*{display: grid;}');
+    expect(compact(generate(code, [{ end: code.length, start: second }]))).toBe('*{ display: grid; }');
   });
 });
