@@ -36,6 +36,7 @@ The following features cannot be determined from syntax alone, so they are detec
 - When browserslist selects several versions of one browser, only the oldest is checked. This is conservative for added features, but a feature removed in a newer version can be missed.
 - Stylesheets, selectors and values nested more than 256 levels deep are rejected with an error instead of being analysed.
 - Selectors and media conditions inside at-rule preludes other than `@media` / `@supports` (e.g. `@scope`, `@import`, `@custom-media`, `@custom-selector`) are not analysed yet. The selector argument of `@supports selector()` is also only checked as a `@supports` feature, not walked as a selector.
+- CSS-in-JS object notation (`lintCssObject`) is serialized to a synthetic stylesheet before analysis. Its diagnostics are offsets into that generated CSS, numbers are not converted to `px`, and nested object keys are treated as selectors (`&:hover`, `.child`, `@media ...`).
 
 ## Features covered by accept tests only
 

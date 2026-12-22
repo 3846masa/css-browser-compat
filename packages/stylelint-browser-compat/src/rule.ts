@@ -1,8 +1,8 @@
-import { CompatError, lint, messages, validateOptions } from '@3846masa/css-browser-compat';
-import type { StyleSheetLike } from '@3846masa/css-browser-compat';
-import * as csstree from '@eslint/css-tree';
+import { CompatError, messages, validateOptions } from '@3846masa/css-browser-compat';
 import stylelint from 'stylelint';
 import type { Rule, RuleMeta } from 'stylelint';
+
+import { lintPostcssRoot } from './postcss';
 
 export const ruleName = 'plugin/browser-compat';
 
@@ -31,19 +31,11 @@ const rule: Rule<boolean> = (enabled, passedOptions) => {
     }
 
     // stylelint computes positions from the original input text, so analyse
-    // that same text. Fall back to the current root when it is unavailable.
-    const code = postcssRoot.source?.input.css ?? postcssRoot.toString();
+    // the PostCSS tree it already parsed with the configured custom syntax.
     const filename = postcssRoot.source?.input.file;
 
     try {
-      // CSS dialects (e.g. SCSS through a stylelint custom syntax) may contain
-      // constructs CSSTree does not know. Recover instead of failing the lint.
-      const ast = csstree.parse(code, {
-        onParseError: () => {},
-        positions: true,
-      }) as StyleSheetLike;
-
-      const diagnostics = lint(code, ast, parseOptionsResult.data, filename == null ? {} : { filename });
+      const diagnostics = lintPostcssRoot(postcssRoot, parseOptionsResult.data, filename);
 
       for (const diagnostic of diagnostics) {
         stylelint.utils.report({

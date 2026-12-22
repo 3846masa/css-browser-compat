@@ -47,6 +47,22 @@ export default {
 
 ルール名は `plugin/browser-compat` です。
 
+### カスタム構文
+
+stylelint の [`customSyntax`](https://stylelint.io/user-guide/configure#customsyntax) に対応しているため、CSS-in-JS やプリプロセッサのファイルも検査できます:
+
+```js
+export default {
+  customSyntax: 'postcss-styled-syntax', // postcss-scss、postcss-less、sugarss、postcss-html など
+  plugins: ['stylelint-browser-compat'],
+  rules: {
+    'plugin/browser-compat': [true, { browserslist: ['last 2 versions'] }],
+  },
+};
+```
+
+PostCSS のツリーは source map 付きで CSS にシリアライズされ、警告は元の位置に報告されます。検出できないものについては [LIMITATIONS.ja.md](./LIMITATIONS.ja.md) を参照してください。
+
 ## オプション
 
 - `browserslist`（文字列または配列、任意）

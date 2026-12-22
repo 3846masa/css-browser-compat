@@ -47,6 +47,22 @@ export default {
 
 The rule name is `plugin/browser-compat`.
 
+### Custom syntaxes
+
+The rule works with stylelint's [`customSyntax`](https://stylelint.io/user-guide/configure#customsyntax), so CSS-in-JS and preprocessor files can be linted too:
+
+```js
+export default {
+  customSyntax: 'postcss-styled-syntax', // or postcss-scss, postcss-less, sugarss, postcss-html, ...
+  plugins: ['stylelint-browser-compat'],
+  rules: {
+    'plugin/browser-compat': [true, { browserslist: ['last 2 versions'] }],
+  },
+};
+```
+
+The PostCSS tree is serialized to CSS with a source map, and warnings are reported at their original positions. See [LIMITATIONS.md](./LIMITATIONS.md) for what cannot be detected.
+
 ## Options
 
 - `browserslist` (string or array, optional)
