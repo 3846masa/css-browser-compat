@@ -18,6 +18,12 @@ import type { Diagnostic, Feature, Target } from '~/types';
 
 export type LintContext = {
   filename?: string;
+  /**
+   * Feature ids the adapter knows are not real compatibility issues for this
+   * document (for example `selectors.nesting` for `&` that a CSS-in-JS
+   * library or a CSS preprocessor expands).
+   */
+  suppressedFeatureIds?: readonly string[];
 };
 
 /**
@@ -250,10 +256,14 @@ export function lint(code: string, ast: StyleSheetLike, rawOptions?: unknown, co
     ignoreFeatures: new Set(options.allow.features),
   });
 
+  const suppressed = new Set(context.suppressedFeatureIds ?? []);
   const seen = new Set<string>();
   const diagnostics = features
     .flatMap((feature) => diagnoseFeature(feature, targets, options))
     .filter((diagnostic) => {
+      if (suppressed.has(diagnostic.featureId)) {
+        return false;
+      }
       const key = JSON.stringify([diagnostic.start, diagnostic.end, diagnostic.featureId, diagnostic.message]);
       if (seen.has(key)) {
         return false;

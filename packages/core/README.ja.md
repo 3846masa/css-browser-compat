@@ -52,6 +52,7 @@ for (const diagnostic of diagnostics) {
 - `ast`（`StyleSheetLike`）- positions 付きでパースされた CSSTree 互換のスタイルシート（`@eslint/css-tree` や `@eslint/css` の AST）。
 - `options` - アダプタと同じオプション（`browserslist`、`allow.features`、`allow.flagged`、`allow.partialImplementation`、`allow.prefix`）。
 - `context.filename`（`string`、任意）- browserslist がファイルからの相対で設定を解決するために使います。
+- `context.suppressedFeatureIds`（`string[]`、任意）- アダプタがこのドキュメントでは実際の互換性問題ではないと判断した feature id（例: CSS-in-JS ライブラリやプリプロセッサが展開する `&` の `selectors.nesting`）。
 
 想定される入力エラー（解決できない browserslist クエリを含む）では、`INVALID_AST`、`INVALID_OPTIONS`、`BROWSERSLIST`、`NO_TARGETS`、`TOO_DEEP` などの `code` を持つ `CompatError` を投げます。
 

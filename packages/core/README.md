@@ -52,6 +52,7 @@ Returns `Diagnostic[]`.
 - `ast` (`StyleSheetLike`) - a CSSTree-compatible stylesheet parsed with positions (e.g. by `@eslint/css-tree`, or the AST from `@eslint/css`).
 - `options` - the same options as the adapters (`browserslist`, `allow.features`, `allow.flagged`, `allow.partialImplementation`, `allow.prefix`).
 - `context.filename` (`string`, optional) - used by browserslist to resolve configuration relative to the file.
+- `context.suppressedFeatureIds` (`string[]`, optional) - feature ids the adapter knows are not real compatibility issues for this document (for example `selectors.nesting` for `&` expanded by a CSS-in-JS library or a preprocessor).
 
 It throws a `CompatError` (with a `code` such as `INVALID_AST`, `INVALID_OPTIONS`, `BROWSERSLIST`, `NO_TARGETS` or `TOO_DEEP`) for expected input errors, including a browserslist query that cannot be resolved.
 

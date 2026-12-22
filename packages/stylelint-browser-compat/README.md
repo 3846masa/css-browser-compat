@@ -47,6 +47,24 @@ export default {
 
 The rule name is `plugin/browser-compat`.
 
+### CSS-in-JS and preprocessors
+
+The rule checks the AST of the configured [`customSyntax`](https://stylelint.io/user-guide/configure#customsyntax), so SCSS, Less, SugarSS and Vue/Svelte `<style>` blocks work as-is. For styled-components/emotion template literals use `postcss-styled-syntax`:
+
+```js
+export default {
+  customSyntax: 'postcss-styled-syntax',
+  plugins: ['stylelint-browser-compat'],
+  rules: {
+    'plugin/browser-compat': [true, { browserslist: ['iOS >= 15'] }],
+  },
+};
+```
+
+Object notation (`styled.div({ ... })`, `css({ ... })`) is read from the JavaScript source too. Files that contain only object notation are not supported through stylelint, because the custom syntax produces no PostCSS root for the rule to visit.
+
+See [docs/css-in-js.md](../../docs/css-in-js.md) for the design and [LIMITATIONS.md](./LIMITATIONS.md) for what is skipped.
+
 ## Options
 
 - `browserslist` (string or array, optional)
