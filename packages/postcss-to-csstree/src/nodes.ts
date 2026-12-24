@@ -17,6 +17,21 @@ type ConversionContext = NodeConverterOptions;
 
 const MAX_DEPTH = 256;
 
+const SKIPPED_AT_RULES = new Set([
+  'apply',
+  'content',
+  'debug',
+  'error',
+  'extend',
+  'forward',
+  'function',
+  'include',
+  'mixin',
+  'return',
+  'use',
+  'warn',
+]);
+
 /** Build the stage that maps one PostCSS node to zero or more CSSTree nodes. */
 export function createNodeConverter(options: NodeConverterOptions): NodeConverter {
   return (node, depth) => convertNode(node, depth, options);
@@ -58,6 +73,10 @@ function convertChildren(
 }
 
 function convertDeclaration(node: Declaration, start: number, context: ConversionContext): csstree.Declaration[] {
+  if (node.prop.startsWith('$')) {
+    return [];
+  }
+
   const position = readDeclarationPosition(node, start, context.code);
   return [
     {
@@ -87,6 +106,10 @@ function convertRule(node: Rule, start: number, depth: number, context: Conversi
 }
 
 function convertAtRule(node: AtRule, start: number, depth: number, context: ConversionContext): csstree.Atrule[] {
+  if (isSkippedAtRule(node)) {
+    return [];
+  }
+
   const params = readAtRuleParams(node);
   const preludeStart = readAtRulePreludeStart(node, start);
   const children = node.nodes == null ? null : convertChildren(node, depth, context);
@@ -155,6 +178,15 @@ function readAtRuleParams(node: AtRule): string {
 function readAtRulePreludeStart(node: AtRule, start: number): number {
   const afterName = node.raws.afterName ?? '';
   return start + 1 + node.name.length + afterName.length;
+}
+
+function isSkippedAtRule(node: AtRule): boolean {
+  return SKIPPED_AT_RULES.has(node.name.toLowerCase()) || isLessVariableAtRule(node);
+}
+
+/** Less variables are at-rules without a block: `@name: value`. */
+function isLessVariableAtRule(node: AtRule): boolean {
+  return node.nodes == null && (node.raws.afterName ?? '').trimStart().startsWith(':');
 }
 
 function lastChildEnd(children: csstree.List<csstree.CssNode>): number {
