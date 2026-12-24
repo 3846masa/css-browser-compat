@@ -1,6 +1,7 @@
 import * as csstree from '@eslint/css-tree';
 
 import type { Locator } from './locator';
+import { maskCss } from './mask';
 
 export type FragmentKind = { atrule: string; type: 'atrulePrelude' } | { type: 'selector' } | { type: 'value' };
 
@@ -25,13 +26,14 @@ function parseFragment(
   options: FragmentParserOptions,
 ): csstree.CssNode {
   const { locator } = options;
+  const masked = maskCss(text, { variables: true });
 
   try {
-    const fragment = csstree.parse(text, { ...getParseOptions(kind), positions: true });
+    const fragment = csstree.parse(masked, { ...getParseOptions(kind), positions: true });
     placeFragment(fragment, start, text.length, locator);
     return fragment;
   } catch {
-    return createRawNode(text, start, locator);
+    return createRawNode(masked, start, locator);
   }
 }
 

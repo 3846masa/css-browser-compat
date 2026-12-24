@@ -3,6 +3,7 @@ import type { AtRule, ChildNode, Declaration, Rule } from 'postcss';
 
 import type { FragmentParser } from './fragment';
 import type { Locator } from './locator';
+import { maskCss } from './mask';
 
 export type NodeConverter = (node: ChildNode, depth: number) => csstree.CssNode[];
 
@@ -62,7 +63,7 @@ function convertDeclaration(node: Declaration, start: number, context: Conversio
     {
       important: node.important === true,
       loc: context.locator(position.start, position.end),
-      property: node.prop,
+      property: maskCss(node.prop),
       type: 'Declaration',
       value: context.parseFragment(position.valueText, position.valueStart, { type: 'value' }) as
         csstree.Raw | csstree.Value,
@@ -99,7 +100,7 @@ function convertAtRule(node: AtRule, start: number, depth: number, context: Conv
     {
       block: children == null ? null : createBlock(children, preludeStart, end, context.locator),
       loc: context.locator(start, end),
-      name: node.name,
+      name: maskCss(node.name),
       prelude: parseAtRulePrelude(params, preludeStart, node.name, context),
       type: 'Atrule',
     },
