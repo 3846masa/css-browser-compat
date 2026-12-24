@@ -1,0 +1,64 @@
+import * as csstree from '@eslint/css-tree';
+
+import type { Locator } from './locator';
+
+export type FragmentKind = { atrule: string; type: 'atrulePrelude' } | { type: 'selector' } | { type: 'value' };
+
+export type FragmentParser = (text: string, start: number, kind: FragmentKind) => csstree.CssNode;
+
+export type FragmentParserOptions = {
+  locator: Locator;
+};
+
+/**
+ * Create the stage that turns a piece of CSS text into a CSSTree fragment
+ * placed at its original source offset.
+ */
+export function createFragmentParser(options: FragmentParserOptions): FragmentParser {
+  return (text, start, kind) => parseFragment(text, start, kind, options);
+}
+
+function parseFragment(
+  text: string,
+  start: number,
+  kind: FragmentKind,
+  options: FragmentParserOptions,
+): csstree.CssNode {
+  const { locator } = options;
+
+  try {
+    const fragment = csstree.parse(text, { ...getParseOptions(kind), positions: true });
+    placeFragment(fragment, start, text.length, locator);
+    return fragment;
+  } catch {
+    return createRawNode(text, start, locator);
+  }
+}
+
+function getParseOptions(kind: FragmentKind): csstree.ParseOptions {
+  switch (kind.type) {
+    case 'atrulePrelude': {
+      return { atrule: kind.atrule, context: 'atrulePrelude' };
+    }
+    case 'selector': {
+      return { context: 'selectorList' };
+    }
+    case 'value': {
+      return { context: 'value' };
+    }
+  }
+}
+
+function placeFragment(fragment: csstree.CssNode, start: number, length: number, locator: Locator): void {
+  csstree.walk(fragment, (node) => {
+    if (node.loc != null) {
+      node.loc = locator(node.loc.start.offset + start, node.loc.end.offset + start);
+    }
+  });
+  // Cover the whole fragment, including whitespace the parser skipped.
+  fragment.loc = locator(start, start + length);
+}
+
+function createRawNode(text: string, start: number, locator: Locator): csstree.Raw {
+  return { loc: locator(start, start + text.length), type: 'Raw', value: text };
+}

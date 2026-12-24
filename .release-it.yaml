@@ -18,5 +18,6 @@ plugins:
   '@release-it/bumper':
     out:
       - packages/core/package.json
+      - packages/postcss-to-csstree/package.json
       - packages/stylelint-browser-compat/package.json
       - packages/eslint-plugin-css-browser-compat/package.json

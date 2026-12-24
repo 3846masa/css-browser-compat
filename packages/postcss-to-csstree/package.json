@@ -1,0 +1,63 @@
+{
+  "name": "@3846masa/postcss-to-csstree",
+  "version": "2.1.0",
+  "description": "Convert a PostCSS AST into a CSSTree AST for @3846masa/css-browser-compat.",
+  "keywords": [
+    "css",
+    "csstree",
+    "postcss",
+    "ast",
+    "css-in-js"
+  ],
+  "homepage": "https://github.com/3846masa/css-browser-compat/tree/main/packages/postcss-to-csstree#readme",
+  "bugs": {
+    "url": "https://github.com/3846masa/css-browser-compat/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+ssh://git@github.com/3846masa/css-browser-compat.git",
+    "directory": "packages/postcss-to-csstree"
+  },
+  "license": "MIT",
+  "author": "3846masa <3846masahiro+git@gmail.com>",
+  "sideEffects": false,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.ts",
+      "import": "./lib/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "main": "./lib/index.js",
+  "types": "./lib/index.d.ts",
+  "files": [
+    "lib",
+    "README.ja.md",
+    "README.md"
+  ],
+  "devDependencies": {
+    "@3846masa/configs": "github:3846masa/configs#163b8d614e966ea70647b85af0dcda6dee2e9eba",
+    "@eslint/css-tree": "4.1.5",
+    "@types/node": "22.20.8",
+    "postcss": "8.5.35",
+    "postcss-html": "1.8.1",
+    "postcss-less": "6.0.0",
+    "postcss-scss": "4.0.9",
+    "postcss-styled-syntax": "0.7.4",
+    "sugarss": "5.0.2",
+    "tsdown": "0.23.10",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
+  },
+  "peerDependencies": {
+    "@eslint/css-tree": ">=4.0.0",
+    "postcss": ">=8.4.0"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}
