@@ -50,7 +50,7 @@
     "@types/node": "22.20.8",
     "@types/semver": "7.8.0",
     "common-tags": "1.8.2",
-    "tsdown": "0.23.10",
+    "tsdown": "0.23.11",
     "typescript": "7.0.2",
     "vitest": "5.1.2"
   },
