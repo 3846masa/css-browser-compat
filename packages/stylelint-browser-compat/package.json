@@ -54,7 +54,7 @@
     "stylelint__v16": "npm:stylelint@16.26.1",
     "stylelint__v17": "npm:stylelint@17.16.0",
     "tsdown": "0.23.11",
-    "typescript": "7.0.2",
+    "typescript": "7.1.2",
     "vitest": "5.1.2"
   },
   "peerDependencies": {

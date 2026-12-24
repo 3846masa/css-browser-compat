@@ -50,7 +50,7 @@
     "eslint__v9": "npm:eslint@9.39.5",
     "eslint__v9.6.0": "npm:eslint@9.6.0",
     "tsdown": "0.23.11",
-    "typescript": "7.0.2",
+    "typescript": "7.1.2",
     "vitest": "5.1.2"
   },
   "peerDependencies": {
