@@ -25,7 +25,10 @@ export function convert(root: PostcssRootLike, options: ConvertOptions = {}): cs
   const code = readSource(root);
   const origin = options.origin ?? 0;
   const locator = createLocator(code, origin);
-  const parseFragment = createFragmentParser({ locator });
+  const parseFragment = createFragmentParser({
+    locator,
+    nesting: options.nesting ?? 'native',
+  });
   const convertNode = createNodeConverter({ code, locator, parseFragment });
 
   const children = readRoots(root).flatMap((rootNode) => rootNode.nodes.flatMap((node) => convertNode(node, 0)));

@@ -9,6 +9,7 @@ export type FragmentParser = (text: string, start: number, kind: FragmentKind) =
 
 export type FragmentParserOptions = {
   locator: Locator;
+  nesting: 'native' | 'reference';
 };
 
 /**
@@ -25,12 +26,18 @@ function parseFragment(
   kind: FragmentKind,
   options: FragmentParserOptions,
 ): csstree.CssNode {
-  const { locator } = options;
+  const { locator, nesting } = options;
   const masked = maskCss(text, { variables: true });
 
   try {
     const fragment = csstree.parse(masked, { ...getParseOptions(kind), positions: true });
     placeFragment(fragment, start, text.length, locator);
+
+    // In CSS-in-JS and preprocessors `&` is a parent reference, not native nesting.
+    if (kind.type === 'selector' && nesting === 'reference') {
+      replaceNestingSelectors(fragment);
+    }
+
     return fragment;
   } catch {
     return createRawNode(masked, start, locator);
@@ -59,6 +66,22 @@ function placeFragment(fragment: csstree.CssNode, start: number, length: number,
   });
   // Cover the whole fragment, including whitespace the parser skipped.
   fragment.loc = locator(start, start + length);
+}
+
+function replaceNestingSelectors(fragment: csstree.CssNode): void {
+  csstree.walk(fragment, (node) => {
+    if (node.type !== 'Selector') {
+      return;
+    }
+    node.children.fromArray(node.children.toArray().map(toNonNestingChild));
+  });
+}
+
+function toNonNestingChild(child: csstree.CssNode): csstree.CssNode {
+  if (child.type !== 'NestingSelector') {
+    return child;
+  }
+  return { loc: child.loc, type: 'Raw', value: '&' } as csstree.Raw;
 }
 
 function createRawNode(text: string, start: number, locator: Locator): csstree.Raw {
