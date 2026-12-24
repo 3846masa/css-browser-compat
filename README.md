@@ -17,11 +17,12 @@ The document tree is walked and each syntax construct (selectors, at-rule prelud
 
 ## Packages
 
-| Package                                                                         | Description                                                    |
-| ------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| [`@3846masa/css-browser-compat`](packages/core)                                 | Linter-independent CSS feature detection                       |
-| [`stylelint-browser-compat`](packages/stylelint-browser-compat)                 | [stylelint](https://stylelint.io/) plugin                      |
-| [`eslint-plugin-css-browser-compat`](packages/eslint-plugin-css-browser-compat) | [@eslint/css](https://github.com/eslint/css) plugin for ESLint |
+| Package                                                                         | Description                                                          |
+| ------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| [`@3846masa/css-browser-compat`](packages/core)                                 | Linter-independent CSS feature detection                             |
+| [`@3846masa/postcss-to-csstree`](packages/postcss-to-csstree)                   | PostCSS AST to CSSTree AST conversion for CSS dialects and CSS-in-JS |
+| [`stylelint-browser-compat`](packages/stylelint-browser-compat)                 | [stylelint](https://stylelint.io/) plugin                            |
+| [`eslint-plugin-css-browser-compat`](packages/eslint-plugin-css-browser-compat) | [@eslint/css](https://github.com/eslint/css) plugin for ESLint       |
 
 ## Quick start
 

@@ -47,6 +47,20 @@ export default {
 
 The rule name is `plugin/browser-compat`.
 
+## Custom syntax
+
+Plain CSS is parsed directly with `@eslint/css-tree`. When stylelint uses a `customSyntax` (for example `postcss-styled-syntax`, `postcss-scss`, `postcss-less`, `sugarss` or `postcss-html`), the PostCSS AST stylelint already built is converted to a CSSTree AST instead, keeping the original file offsets. This is what makes styled-components templates and preprocessor dialects analysable:
+
+```js
+export default {
+  customSyntax: require.resolve('postcss-styled-syntax'),
+  plugins: ['stylelint-browser-compat'],
+  rules: {
+    'plugin/browser-compat': [true, { browserslist: ['iOS >= 15'] }],
+  },
+};
+```
+
 ## Options
 
 - `browserslist` (string or array, optional)
@@ -75,6 +89,7 @@ See [LIMITATIONS.md](./LIMITATIONS.md).
 ## Related packages
 
 - [`@3846masa/css-browser-compat`](../core) - the shared detection logic
+- [`@3846masa/postcss-to-csstree`](../postcss-to-csstree) - PostCSS AST conversion used for custom syntaxes
 - [`eslint-plugin-css-browser-compat`](../eslint-plugin-css-browser-compat) - the `@eslint/css` adapter
 
 ## License

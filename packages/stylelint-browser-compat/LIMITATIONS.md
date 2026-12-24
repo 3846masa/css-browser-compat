@@ -9,7 +9,9 @@ This package is a thin stylelint adapter around [`@3846masa/css-browser-compat`]
 ## Adapter-specific limitations
 
 - Only CSS syntax is analyzed. DOM state, runtime layout, and browser internals are not visible.
-- Diagnostics are reported against the parsed PostCSS root, but detection re-parses the CSS text with `@eslint/css-tree`. The PostCSS AST produced by stylelint's custom syntax is not used for detection, so non-standard syntaxes (e.g. SCSS) are only analyzed when `@eslint/css-tree` can recover from them. Standard CSS nesting is supported.
+- Plain CSS is re-parsed from the original text with `@eslint/css-tree`. With a `customSyntax`, the PostCSS AST built by that syntax is converted with [`@3846masa/postcss-to-csstree`](../postcss-to-csstree) instead, so dialect constructs are preserved. Values, selectors and at-rule preludes are still parsed by `@eslint/css-tree`; unparsable fragments fall back to raw text.
+- Variables, mixins and functions are not resolved. Preprocessor variables are masked and their declarations are skipped.
+- In CSS-in-JS and preprocessor syntaxes, `&` is treated as a reference to the component or parent selector, so `selectors.nesting` is not reported for it. Style blocks extracted from HTML/Vue/Svelte keep native nesting semantics.
 - Options are validated with the core zod schema. Invalid options are reported by stylelint's option validation.
 - The browserslist configuration is resolved from the linted file's path when stylelint provides it; otherwise browserslist uses its default query.
 - Expected input errors from core (invalid AST, no supported browser targets, nesting limit) are reported as file-level warnings instead of aborting the run.

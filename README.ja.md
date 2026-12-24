@@ -20,6 +20,7 @@ stylelint と @eslint/css のための、CSS の互換性を検出するもう�
 | パッケージ                                                                      | 説明                                                                |
 | ------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
 | [`@3846masa/css-browser-compat`](packages/core)                                 | linter 非依存の CSS 機能検出                                        |
+| [`@3846masa/postcss-to-csstree`](packages/postcss-to-csstree)                   | CSS 方言・CSS-in-JS 向けの PostCSS AST → CSSTree AST 変換           |
 | [`stylelint-browser-compat`](packages/stylelint-browser-compat)                 | [stylelint](https://stylelint.io/) プラグイン                       |
 | [`eslint-plugin-css-browser-compat`](packages/eslint-plugin-css-browser-compat) | ESLint 向け [@eslint/css](https://github.com/eslint/css) プラグイン |
 

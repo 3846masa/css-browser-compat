@@ -47,6 +47,20 @@ export default {
 
 ルール名は `plugin/browser-compat` です。
 
+## カスタム構文
+
+plain CSS は `@eslint/css-tree` で直接パースします。stylelint が `customSyntax` を使う場合（`postcss-styled-syntax`、`postcss-scss`、`postcss-less`、`sugarss`、`postcss-html` など）は、stylelint がすでに構築した PostCSS AST を CSSTree AST に変換し、元ファイルの offset を保ちます。これにより styled-components のテンプレートやプリプロセッサの方言も解析できます。
+
+```js
+export default {
+  customSyntax: require.resolve('postcss-styled-syntax'),
+  plugins: ['stylelint-browser-compat'],
+  rules: {
+    'plugin/browser-compat': [true, { browserslist: ['iOS >= 15'] }],
+  },
+};
+```
+
 ## オプション
 
 - `browserslist`（文字列または配列、任意）
@@ -75,6 +89,7 @@ export default {
 ## 関連パッケージ
 
 - [`@3846masa/css-browser-compat`](../core) - 共有の検出ロジック
+- [`@3846masa/postcss-to-csstree`](../postcss-to-csstree) - カスタム構文向けの PostCSS AST 変換
 - [`eslint-plugin-css-browser-compat`](../eslint-plugin-css-browser-compat) - ESLint アダプタ
 
 ## ライセンス
