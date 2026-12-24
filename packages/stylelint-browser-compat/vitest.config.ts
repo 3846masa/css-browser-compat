@@ -4,6 +4,7 @@ import { defineConfig } from 'vitest/config';
 
 const alias = {
   '@3846masa/css-browser-compat': path.resolve(import.meta.dirname, '../core/src/index.ts'),
+  '@3846masa/postcss-to-csstree': path.resolve(import.meta.dirname, '../postcss-to-csstree/src/index.ts'),
   '~': path.resolve(import.meta.dirname, '../core/src'),
 };
 

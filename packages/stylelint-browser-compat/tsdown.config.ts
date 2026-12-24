@@ -3,7 +3,7 @@ import { defineConfig } from 'tsdown';
 export default defineConfig({
   clean: true,
   deps: {
-    neverBundle: ['@3846masa/css-browser-compat'],
+    neverBundle: ['@3846masa/css-browser-compat', '@3846masa/postcss-to-csstree'],
   },
   dts: { tsconfig: 'tsconfig.build.json' },
   entry: ['src/index.ts'],

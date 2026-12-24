@@ -1,5 +1,6 @@
 import { CompatError, lint, messages, validateOptions } from '@3846masa/css-browser-compat';
 import type { StyleSheetLike } from '@3846masa/css-browser-compat';
+import { convertFromStylelint } from '@3846masa/postcss-to-csstree';
 import * as csstree from '@eslint/css-tree';
 import stylelint from 'stylelint';
 import type { Rule, RuleMeta } from 'stylelint';
@@ -31,17 +32,20 @@ const rule: Rule<boolean> = (enabled, passedOptions) => {
     }
 
     // stylelint computes positions from the original input text, so analyse
-    // that same text. Fall back to the current root when it is unavailable.
-    const code = postcssRoot.source?.input.css ?? postcssRoot.toString();
+    // that same text. Custom syntaxes keep the full file in `input.document`.
+    const input = postcssRoot.source?.input;
+    const originalCode = (input as { document?: string } | undefined)?.document ?? input?.css ?? postcssRoot.toString();
     const filename = postcssRoot.source?.input.file;
 
     try {
-      // CSS dialects (e.g. SCSS through a stylelint custom syntax) may contain
-      // constructs CSSTree does not know. Recover instead of failing the lint.
-      const ast = csstree.parse(code, {
-        onParseError: () => {},
-        positions: true,
-      }) as StyleSheetLike;
+      // Plain CSS keeps the direct @eslint/css-tree path. Dialects and
+      // CSS-in-JS are converted from the PostCSS AST stylelint already built.
+      const converted = convertFromStylelint(postcssRoot, postcssResult);
+      const code = converted?.code ?? originalCode;
+      const ast =
+        converted?.ast ??
+        // Recover from constructs CSSTree does not know instead of failing.
+        (csstree.parse(code, { onParseError: () => {}, positions: true }) as StyleSheetLike);
 
       const diagnostics = lint(code, ast, parseOptionsResult.data, filename == null ? {} : { filename });
 
