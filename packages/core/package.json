@@ -51,7 +51,7 @@
     "@types/semver": "7.8.0",
     "common-tags": "1.8.2",
     "tsdown": "0.23.11",
-    "typescript": "7.0.2",
+    "typescript": "7.1.2",
     "vitest": "5.1.2"
   },
   "peerDependencies": {
