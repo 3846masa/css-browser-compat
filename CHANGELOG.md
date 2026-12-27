@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.1.2](https://github.com/3846masa/css-browser-compat/compare/v2.1.1...v2.1.2) (2026-12-27)
+
+### Bug Fixes
+
+- **npm:** update dependency browserslist to v4.30.0 ([#1423](https://github.com/3846masa/css-browser-compat/issues/1423)) ([a8f83d8](https://github.com/3846masa/css-browser-compat/commit/a8f83d8283992f75cf14c87e531421c4e4316074))
+
 ## [2.1.1](https://github.com/3846masa/css-browser-compat/compare/v2.1.0...v2.1.1) (2026-12-21)
 
 ### Bug Fixes
