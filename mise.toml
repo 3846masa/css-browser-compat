@@ -5,7 +5,7 @@ config_roots = ["packages/*"]
 
 [tools]
 node = "22.24.0"
-pnpm = "12.29.0"
+pnpm = "12.31.0"
 
 [env]
 _.path = ["{{config_root}}/node_modules/.bin"]
