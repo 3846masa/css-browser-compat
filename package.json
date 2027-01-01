@@ -5,7 +5,7 @@
   "license": "MIT",
   "type": "module",
   "devDependencies": {
-    "@3846masa/configs": "github:3846masa/configs#e36ffab4cb2023a9bf82b1fef52e5978c54256e6",
+    "@3846masa/configs": "github:3846masa/configs#014fafe77e97be16dc8d5610882c9c9fcb14e4d0",
     "@arethetypeswrong/cli": "0.18.6",
     "@release-it/bumper": "8.0.1",
     "@release-it/conventional-changelog": "12.0.2",
